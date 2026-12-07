@@ -15,7 +15,11 @@ const chars = {
   mage:{name:'법사',role:'원소 전환형',color:'#a862e8',accent:'#71e7ff',hp:920,speed:305,jump:655,desc:'불·얼음·전기·땅을 전환하며 상태이상을 걸고 순간이동으로 거리를 조절한다.'}
 };
 const spriteSheets={};
-Object.keys(chars).forEach(id=>{const image=new Image();image.src=`assets/sprites/${id}-combat.png`;spriteSheets[id]=image;});
+Object.keys(chars).forEach(id=>{
+  const image=new Image();
+  image.src=`assets/sprites/${id}-armless-combat.png`;
+  spriteSheets[id]=image;
+});
 
 let selection={p1:'swordsman',p2:'archer',map:0};
 let activePlayer='p1';
@@ -29,7 +33,7 @@ function buildRoster(){
   Object.entries(chars).forEach(([id,c],index)=>{
     const card=document.createElement('article'); card.className='char-card'; card.dataset.id=id;
     card.tabIndex=0; card.setAttribute('role','group'); card.setAttribute('aria-label',`${c.name}. 좌클릭으로 1P 선택, 우클릭으로 2P 선택`); card.title='좌클릭: 1P 선택 · 우클릭: 2P 선택';
-    card.innerHTML=`<div class="char-card-top"><span class="roster-index">0${index+1}</span><span class="char-icon" style="--char-color:${c.color};--char-accent:${c.accent}"><b>${c.name[0]}</b><i></i></span><span class="char-card-arrow">↗</span></div><strong>${c.name}</strong><small>${c.role}</small><div class="char-assign"><button type="button" data-player="p1">1P 선택</button><button type="button" data-player="p2">2P 선택</button></div>`;
+    card.innerHTML=`<div class="char-card-top"><span class="roster-index">0${index+1}</span><span class="char-icon char-icon--portrait" style="--char-color:${c.color}"><img src="assets/sprites/${id}-portrait.png" alt=""></span><span class="char-card-arrow">↗</span></div><strong>${c.name}</strong><small>${c.role}</small><div class="char-assign"><button type="button" data-player="p1">1P 선택</button><button type="button" data-player="p2">2P 선택</button></div>`;
     card.onclick=event=>{if(event.target.closest('button'))return;selection.p1=id;activePlayer='p1';updateSelect();};
     card.oncontextmenu=event=>{event.preventDefault();selection.p2=id;activePlayer='p2';updateSelect();};
     card.onkeydown=event=>{if(event.target===card&&(event.key==='Enter'||event.key===' ')){event.preventDefault();selection.p1=id;activePlayer='p1';updateSelect();}};
@@ -61,6 +65,17 @@ function updateSelect(){
 }
 const combatFrameWidth=208,combatFrameHeight=164;
 const combatOriginX=94,combatOriginY=108;
+const swordUltimateArt=new Image();
+swordUltimateArt.src='assets/sprites/swordsman-armless-ultimate.png';
+const valkyrieSpinArt=new Image();
+valkyrieSpinArt.src='assets/sprites/valkyrie-armless-spin.png';
+const valkyrieSpinColumns=12;
+function valkyrieSpinProgress(elapsed,awakened){
+  const cycle=awakened?360:432;
+  return (Math.max(0,elapsed)%cycle)/cycle;
+}
+const swordUltimate={start:50,dashEnd:310,slash:350,end:520,speed:820,reach:62};
+const swordUltimateFrames=[0,50,112,220,swordUltimate.dashEnd,332,swordUltimate.slash,452];
 const spellArt=new Image();
 spellArt.src='assets/sprites/mage-spells.png';
 const combatArt=new Image();
@@ -104,7 +119,7 @@ function spritePose(f,now){
   const elapsed=now-f.spriteActionStart;
   const action=now<f.spriteActionUntil?f.spriteAction:'';
   if(f.id==='valkyrie'&&now<f.spinningUntil){
-    return [2+(awakened?5:0),Math.floor(elapsed/(awakened?60:72))%6];
+    return [2+(awakened?5:0),Math.floor(valkyrieSpinProgress(elapsed,awakened)*6)];
   }
   if(f.charging)return [4+chargedArrowCount(now-f.chargeStart),0];
   const timestamps=actionFrames[f.id][action];
@@ -113,6 +128,7 @@ function spritePose(f,now){
     const row=actionRows[action]+element*5+(awakened?5:0);
     const earthCast=f.id==='mage'&&action==='s2'&&f.element===3;
     const frame=earthCast&&elapsed>=595&&elapsed<645?3:frameAt(timestamps,elapsed);
+    if(action==='release')return [4+f.releaseArrowCount,Math.min(5,1+frame)];
     return [row,frame];
   }
   const idle=neutralRows[f.id]+(f.id==='mage'?f.element*4:awakened?4:0);
@@ -122,9 +138,22 @@ function spritePose(f,now){
   return [idle,Math.floor(now/180)%6];
 }
 function drawSpriteCharacter(f,now){
-  const sheet=spriteSheets[f.id];
+  const useUltimate=f.id==='swordsman'&&f.spriteAction==='ult'
+    &&now<f.spriteActionUntil&&swordUltimateArt.naturalWidth;
+  const useSpin=f.id==='valkyrie'&&now<f.spinningUntil&&valkyrieSpinArt.naturalWidth;
+  const sheet=useUltimate?swordUltimateArt:useSpin?valkyrieSpinArt:spriteSheets[f.id];
   if(!sheet?.complete||!sheet.naturalWidth)return false;
-  const [row,frame]=spritePose(f,now);
+  let row,frame;
+  if(useSpin){
+    const awakened=now>=f.awakenedFrom&&now<f.awakenedUntil;
+    row=awakened?1:0;
+    frame=Math.floor(valkyrieSpinProgress(now-f.spriteActionStart,awakened)*valkyrieSpinColumns);
+  }else if(useUltimate){
+    row=0;
+    frame=frameAt(swordUltimateFrames,now-f.spriteActionStart);
+  }else{
+    [row,frame]=spritePose(f,now);
+  }
   ctx.drawImage(sheet,frame*combatFrameWidth,row*combatFrameHeight,
     combatFrameWidth,combatFrameHeight,-combatOriginX,f.h/2-combatOriginY,combatFrameWidth,combatFrameHeight);
   return true;
@@ -174,7 +203,8 @@ class Fighter{
     this.prev={}; this.burnUntil=0; this.nextBurn=0; this.slowUntil=0; this.stunUntil=0; this.defDownUntil=0;
     this.spriteAction='';this.spriteActionStart=0;this.spriteActionUntil=0;
     this.stepDistance=0;this.landUntil=0;
-    this.awakenedUntil=0; this.awakenedFrom=0; this.element=0; this.chargeStart=0; this.charging=false; this.spinningUntil=0;
+    this.swordRush=null;this.carriedBy=null;
+    this.awakenedUntil=0; this.awakenedFrom=0; this.element=0; this.chargeStart=0; this.releaseArrowCount=1; this.charging=false; this.spinningUntil=0;
     this.bind=player===1?{left:'KeyA',right:'KeyD',jump:'KeyW',basic:'KeyQ',s1:'KeyE',s2:'KeyR',ult:'KeyF',dodge:'KeyS'}:{left:'KeyJ',right:'KeyL',jump:'KeyI',basic:'KeyU',s1:'KeyO',s2:'KeyP',ult:'Semicolon',dodge:'KeyK'};
   }
   down(name){return !!keys[this.bind[name]]}
@@ -184,6 +214,7 @@ class Fighter{
   update(dt,now){
     if(this.dead)return;
     if(this.burnUntil>now&&now>=this.nextBurn){this.nextBurn=now+350;this.takeRaw(12);effects.push({type:'burst',x:this.x+23,y:this.y+20,color:'#ff6d3a',t:0,life:.18});}
+    if(this.dead||this.carriedBy){this.snapshot();return;}
     const stunned=now<this.stunUntil;
 
     // 궁수 2스킬 충전은 일반 행동 잠금(lock)과 별개로 계속 입력을 확인한다.
@@ -225,10 +256,19 @@ class Fighter{
         if(this.pressed('basic'))this.attack('basic',now);
         if(this.pressed('s1'))this.attack('s1',now);
         if(this.pressed('ult'))this.attack('ult',now);
-        if(this.pressed('dodge'))this.dodge(now);
+        if(this.pressed('dodge')&&!this.swordRush)this.dodge(now);
       }
     }
     const wasGrounded=this.onGround, previousX=this.x;
+    if(this.swordRush){
+      const elapsed=now-this.spriteActionStart;
+      if(stunned)this.stopSwordRush(now);
+      else if(elapsed>=swordUltimate.start&&elapsed<swordUltimate.dashEnd){
+        if(!this.swordRush.moving)dashWind(this,this.facing,.28);
+        this.swordRush.moving=true;
+        this.vx=this.facing*swordUltimate.speed;
+      }else if(elapsed>=swordUltimate.dashEnd)this.vx=0;
+    }
     this.vy+=1750*dt;this.x+=this.vx*dt;this.y+=this.vy*dt;this.x=Math.max(10,Math.min(canvas.width-this.w-10,this.x));this.collide();
     if(this.onGround&&!wasGrounded){
       this.landUntil=now+135;
@@ -244,6 +284,7 @@ class Fighter{
     this.snapshot();
   }
   bounceFromVoid(now){
+    if(this.swordRush)this.stopSwordRush(now);
     const damage=Math.ceil(this.maxHp/5);
     this.hp=Math.max(0,this.hp-damage);
     if(this.hp<=0){
@@ -264,8 +305,15 @@ class Fighter{
 
     effects.push({type:'burst',x:this.x+this.w/2,y:canvas.height-8,color:'#ffffff',t:0,life:.28});
   }
+  stopSwordRush(now){
+    const target=this.swordRush.target;
+    if(target)target.carriedBy=null;
+    this.swordRush=null;
+    this.spriteActionUntil=now;
+  }
   releaseArcherCharge(now){
     const count=chargedArrowCount(now-this.chargeStart);
+    this.releaseArrowCount=count;
     this.charging=false;this.lock=now+220;this.cd.s2=now+3400;this.ult=Math.min(100,this.ult+6);
     this.spriteAction='release';this.spriteActionStart=now;this.spriteActionUntil=now+340;
     afterPose(this,48,()=>fireMultiShot(this,count));
@@ -300,7 +348,7 @@ class Fighter{
     dashWind(this,dir,.25,this.id==='valkyrie'&&now>=this.awakenedFrom&&now<this.awakenedUntil);
     if(this.id==='valkyrie'){
       const target=other(this);const awakened=now>=this.awakenedFrom&&now<this.awakenedUntil;
-      setTimeout(()=>{if(running&&distance(this,target)<75){target.hit(awakened?72:45,dir*520,-120,this,{stun:awakened?520:0});}},85);
+      setTimeout(()=>{if(running&&distance(this,target)<84){target.hit(awakened?72:45,dir*520,-120,this,{stun:awakened?520:0});}},85);
     }
   }
   takeRaw(dmg){this.hp=Math.max(0,this.hp-dmg);if(this.hp<=0&&!this.dead){this.dead=true;endGame(other(this));}}
@@ -329,11 +377,13 @@ class Fighter{
     if(!drawSpriteCharacter(this,now)){
     ctx.fillStyle=awakened?'#ffd94f':this.c.color;ctx.beginPath();ctx.arc(0,-9,19,0,Math.PI*2);ctx.fill();ctx.fillRect(-15,8,30,24);ctx.shadowBlur=0;
     ctx.fillStyle='#07131b';ctx.fillRect(-9,-15,5,5);
+    const handX=26,handY=3;
     const weapon=awakened?'#ffe75e':(this.id==='mage'?elementColor(this.element):this.c.accent);ctx.strokeStyle=weapon;ctx.lineWidth=awakened?8:6;ctx.lineCap='round';
-    if(this.id==='swordsman'){ctx.beginPath();ctx.moveTo(13,3);ctx.lineTo(47,-27);ctx.stroke();}
-    else if(this.id==='archer'){ctx.beginPath();ctx.arc(27,0,18,-1.3,1.3);ctx.stroke();ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(31,-17);ctx.lineTo(31,17);ctx.stroke();}
-    else if(this.id==='valkyrie'){ctx.beginPath();ctx.moveTo(8,2);ctx.lineTo(53,2);ctx.stroke();ctx.fillStyle=weapon;ctx.beginPath();ctx.moveTo(50,-13);ctx.lineTo(66,2);ctx.lineTo(50,17);ctx.closePath();ctx.fill();}
-    else{ctx.beginPath();ctx.moveTo(10,5);ctx.lineTo(43,-8);ctx.stroke();ctx.fillStyle=weapon;ctx.beginPath();ctx.arc(45,-9,9,0,Math.PI*2);ctx.fill();}
+    if(this.id==='swordsman'){ctx.beginPath();ctx.moveTo(handX,handY);ctx.lineTo(53,-27);ctx.stroke();}
+    else if(this.id==='archer'){ctx.beginPath();ctx.arc(29,handY,18,-1.3,1.3);ctx.stroke();ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(34,-14);ctx.lineTo(34,20);ctx.stroke();ctx.beginPath();ctx.moveTo(handX,handY);ctx.lineTo(46,handY);ctx.stroke();}
+    else if(this.id==='valkyrie'){ctx.beginPath();ctx.moveTo(handX,handY);ctx.lineTo(53,handY);ctx.stroke();ctx.fillStyle=weapon;ctx.beginPath();ctx.moveTo(50,-13);ctx.lineTo(66,2);ctx.lineTo(50,17);ctx.closePath();ctx.fill();}
+    else{ctx.beginPath();ctx.moveTo(handX,handY);ctx.lineTo(43,-8);ctx.stroke();ctx.fillStyle=weapon;ctx.beginPath();ctx.arc(45,-9,9,0,Math.PI*2);ctx.fill();}
+    ctx.fillStyle=awakened?'#ffd94f':'#fff8eb';ctx.beginPath();ctx.arc(handX,handY,4,0,Math.PI*2);ctx.fill();
     }
     ctx.restore();
     if(this.id==='archer'&&this.charging){
@@ -378,15 +428,10 @@ function performAttack(u,type,now){const t=other(u),d=u.facing;
       }
     }
     if(type==='ult'){
-      flash('#eefcff');u.vx=d*820;dashWind(u,d,.26);
-      afterPose(u,130,()=>{
-        effects.push({type:'thrust',x:u.x+u.w/2+d*72,y:u.y+22,color:'#ffffff',t:0,life:.23,dir:d});
-        melee(u,t,90,110,48,120,300,-80);
-      });
-      afterPose(u,260,()=>{
-        effects.push({type:'upslash',x:u.x+u.w/2+d*55,y:u.y+5,color:'#d8f7ff',t:0,life:.3,dir:d});
-        melee(u,t,75,90,95,175,520,-650);
-      });
+      flash('#eefcff');
+      u.swordRush={target:null,moving:false};
+      u.vx=0;
+      u.lock=u.spriteActionUntil=now+swordUltimate.end;
     }
   }else if(u.id==='archer'){
     if(type==='basic')afterPose(u,62,()=>arrowShot(u,62,900,0));
@@ -407,11 +452,11 @@ function performAttack(u,type,now){const t=other(u),d=u.facing;
       // 기본 타원은 50% 투명도. 타원 둘레의 정확히 20% 길이를 차지하는
       // 밝은 곡선이 시계 방향으로 빠르게 돌며, 윗부분/아랫부분은 각각
       // 캐릭터 뒤/앞 레이어에 그려져 입체적으로 몸을 감싸는 것처럼 보인다.
-      effects.push({type:'axeSpinHalf',owner:u,half:'top',layer:'back',color:aw?'#ffe24c':'#f6eedc',t:0,life:dur/1000,r:aw?100:82,big:aw});
-      effects.push({type:'axeSpinHalf',owner:u,half:'bottom',layer:'front',color:aw?'#ffe24c':'#f6eedc',t:0,life:dur/1000,r:aw?100:82,big:aw});
+      effects.push({type:'axeSpinHalf',owner:u,half:'top',layer:'back',startedAt:now,color:aw?'#ffe24c':'#f6eedc',t:0,life:dur/1000,r:aw?111:92,big:aw});
+      effects.push({type:'axeSpinHalf',owner:u,half:'bottom',layer:'front',startedAt:now,color:aw?'#ffe24c':'#f6eedc',t:0,life:dur/1000,r:aw?111:92,big:aw});
       for(let i=0;i<hits;i++)setTimeout(()=>{
         if(!running)return;
-        radial(u,t,aw?96:78,aw?42:35,250,-100);
+        radial(u,t,aw?107:88,aw?42:35,250,-100);
       },i*(dur/hits));
     }
     if(type==='ult'){u.awakenedFrom=now+420;u.awakenedUntil=u.awakenedFrom+10500;u.lock=now+900;effects.push({type:'goddess',owner:u,color:'#ffe86a',t:0,life:1.05});afterPose(u,420,()=>effects.push({type:'blessing',x:u.x+23,y:u.y+25,color:'#ffe86a',t:0,life:.65}));}
@@ -423,7 +468,63 @@ function performAttack(u,type,now){const t=other(u),d=u.facing;
   }
 }
 
-function melee(u,t,off,w,h,dmg,kx,ky){const cx=u.x+u.w/2+u.facing*off,cy=u.y+u.h/2;if(Math.abs(t.x+t.w/2-cx)<w&&Math.abs(t.y+t.h/2-cy)<h)t.hit(dmg,u.facing*kx,ky,u);}
+function swordTipConnects(u,t,previousU,previousT){
+  const oldDx=(previousT.x-previousU.x)*u.facing;
+  const dx=(t.x-u.x)*u.facing;
+  const oldDy=previousT.y-previousU.y;
+  const dy=t.y-u.y;
+  let enter=0,exit=1;
+  for(const [from,to,min,max] of [[oldDx,dx,8,swordUltimate.reach+t.w/2+10],[oldDy,dy,-38,38]]){
+    if(from===to){
+      if(from<min||from>max)return false;
+      continue;
+    }
+    const a=(min-from)/(to-from),b=(max-from)/(to-from);
+    enter=Math.max(enter,Math.min(a,b));
+    exit=Math.min(exit,Math.max(a,b));
+  }
+  return enter<=exit;
+}
+
+function updateSwordRush(u,t,previousU,previousT,now){
+  const rush=u.swordRush;
+  if(!rush)return;
+  if(u.dead||u.carriedBy||now<u.stunUntil){u.stopSwordRush(now);return;}
+  const elapsed=now-u.spriteActionStart;
+  if(!rush.target&&rush.moving&&elapsed<swordUltimate.dashEnd
+    &&swordTipConnects(u,t,previousU,previousT)&&t.hit(120,0,0,u,{ignoreHurtInv:true})&&!t.dead){
+    if(t.swordRush)t.stopSwordRush(now);
+    t.carriedBy=u;
+    t.charging=false;
+    t.spinningUntil=0;
+    t.spriteActionUntil=now;
+    rush.target=t;
+    effects.push({type:'thrust',x:t.x+t.w/2,y:t.y+22,color:'#fff',t:0,life:.18,dir:u.facing});
+  }
+  if(rush.target&&!rush.target.dead){
+    const target=rush.target;
+    target.x=Math.max(10,Math.min(canvas.width-target.w-10,u.x+u.facing*54));
+    target.y=u.y-6;
+    target.vx=target.vy=0;
+    target.onGround=false;
+  }
+  if(elapsed>=swordUltimate.slash){
+    effects.push({type:'upslash',x:u.x+u.w/2+u.facing*55,y:u.y+5,color:'#d8f7ff',t:0,life:.3,dir:u.facing});
+    if(rush.target){
+      rush.target.carriedBy=null;
+      rush.target.hit(175,u.facing*520,-650,u,{ignoreHurtInv:true});
+    }
+    u.swordRush=null;
+  }
+}
+
+function melee(u,t,off,w,h,dmg,kx,ky){
+  const forward=((t.x+t.w/2)-(u.x+u.w/2))*u.facing;
+  const height=Math.abs((t.y+t.h/2)-(u.y+u.h/2));
+  if(forward>Math.max(off-w-12,-24)&&forward<off+w+12&&height<h+8){
+    t.hit(dmg,u.facing*kx,ky,u);
+  }
+}
 function radial(u,t,r,dmg,kx,ky){const dx=(t.x+t.w/2)-(u.x+u.w/2),dy=(t.y+t.h/2)-(u.y+u.h/2);if(Math.hypot(dx,dy)<r)t.hit(dmg,Math.sign(dx||1)*kx,ky,u);}
 function arrowShot(u,dmg,speed,angle=0){projectiles.push({kind:'arrow',x:u.x+u.w/2+u.facing*35,y:u.y+20,vx:u.facing*speed,vy:Math.sin(angle)*speed,w:22,h:5,color:'#f4f1df',owner:u,target:other(u),dmg,kx:u.facing*260,ky:-70,life:1.8});}
 function fireMultiShot(u,count){for(let i=0;i<count;i++){const spread=(i-(count-1)/2)*.035;projectiles.push({kind:'arrow',x:u.x+u.w/2+u.facing*35,y:u.y+20+i*.7,vx:u.facing*(840-Math.abs(spread)*300),vy:spread*800,w:22,h:5,color:'#f5ffe3',owner:u,target:other(u),dmg:31,kx:u.facing*180,ky:-55,life:1.8,status:{ignoreHurtInv:true}});}effects.push({type:'multiShot',x:u.x+23+u.facing*40,y:u.y+20,color:'#c9ff52',t:0,life:.35,dir:u.facing});}
@@ -432,7 +533,7 @@ function elementStatus(e){return e===0?{burn:2200}:e===1?{slow:1800}:e===2?{stun
 function elementSpell(u,t,e){
   if(e===0){projectiles.push({kind:'fireball',x:u.x+23+u.facing*35,y:u.y+22,vx:u.facing*560,vy:0,r:18,color:'#ff6335',owner:u,target:t,dmg:92,kx:u.facing*390,ky:-160,life:1.8,status:{burn:3000},explode:90});}
   if(e===1){for(let i=-1;i<=1;i++)projectiles.push({kind:'ice',x:u.x+23+u.facing*30,y:u.y+20+i*10,vx:u.facing*(600-Math.abs(i)*60),vy:i*55,w:25,h:8,color:'#78dcff',owner:u,target:t,dmg:38,kx:u.facing*220,ky:-80,life:1.7,status:{slow:2800}});}
-  if(e===2){const dx=Math.abs((t.x+t.w/2)-(u.x+23));if(dx<420){t.hit(115,Math.sign(t.x-u.x)*260,-180,u,{stun:650});effects.push({type:'lightning',x1:u.x+23,y1:u.y+15,x2:t.x+23,y2:t.y+15,color:'#fff04d',t:0,life:.28});}else effects.push({type:'lightning',x1:u.x+23,y1:u.y+15,
+  if(e===2){const dx=Math.abs((t.x+t.w/2)-(u.x+23));if(dx<436){t.hit(115,Math.sign(t.x-u.x)*260,-180,u,{stun:650});effects.push({type:'lightning',x1:u.x+23,y1:u.y+15,x2:t.x+23,y2:t.y+15,color:'#fff04d',t:0,life:.28});}else effects.push({type:'lightning',x1:u.x+23,y1:u.y+15,
     x2:u.x+23+u.facing*135,y2:u.y+15,color:'#fff04d',t:0,life:.25});}
   if(e===3){
     // 상대 발밑 지면을 먼저 붉게 예고한 뒤, 그 위치에서 땅 가시가 솟는다.
@@ -443,7 +544,7 @@ function elementSpell(u,t,e){
       if(!running)return;
       effects.push({type:'earthSpike',x:targetX,y:groundY,color:'#a9784d',t:0,life:.48});
       const tx=t.x+t.w/2,foot=t.y+t.h;
-      if(Math.abs(tx-targetX)<82&&Math.abs(foot-groundY)<155){
+      if(Math.abs(tx-targetX)<90&&Math.abs(foot-groundY)<163){
         t.hit(125,Math.sign(tx-u.x||u.facing)*420,-420,u,{defDown:3800});
       }
     },520);
@@ -471,18 +572,37 @@ function startGame(){
   roundText.classList.remove('hidden');roundText.style.animation='none';void roundText.offsetWidth;roundText.style.animation='fight .8s forwards';setTimeout(()=>roundText.classList.add('hidden'),820);requestAnimationFrame(loop);
 }
 function endGame(w){if(!running)return;running=false;winner=w;document.getElementById('winnerText').textContent=`${w.player}P WIN!`;document.getElementById('winnerText').style.color=w.c.accent;document.getElementById('winnerSub').textContent=`${w.c.name} 승리`;resultPanel.classList.remove('hidden');}
-function loop(now){if(!running){draw(now);updateHud(now);return}const dt=Math.min(.025,(now-last)/1000);last=now;fighters.forEach(f=>f.update(dt,now));updateProjectiles(dt);effects.forEach(e=>e.t+=dt);effects=effects.filter(e=>e.t<e.life);draw(now);updateHud(now);requestAnimationFrame(loop);}
+function loop(now){
+  if(!running){draw(now);updateHud(now);return;}
+  const dt=Math.min(.025,(now-last)/1000);
+  last=now;
+  const previous=fighters.map(({x,y})=>({x,y}));
+  fighters.forEach(f=>f.update(dt,now));
+  if(running)fighters.forEach((f,i)=>{
+    if(running)updateSwordRush(f,fighters[1-i],previous[i],previous[1-i],now);
+  });
+  if(running)updateProjectiles(dt);
+  effects.forEach(e=>e.t+=dt);
+  effects=effects.filter(e=>e.t<e.life);
+  draw(now);updateHud(now);requestAnimationFrame(loop);
+}
 
+function projectileConnects(p,t){
+  const halfWidth=p.r??p.w/2,halfHeight=p.r??p.h/2;
+  const padX=p.r?4:3,padY=4;
+  return p.x+halfWidth+padX>t.x&&p.x-halfWidth-padX<t.x+t.w
+    &&p.y+halfHeight+padY>t.y&&p.y-halfHeight-padY<t.y+t.h;
+}
 function updateProjectiles(dt){
   for(const p of projectiles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;const t=p.target;
-    let hit=false;if(t&&!t.dead){if(p.r)hit=p.x+p.r>t.x&&p.x-p.r<t.x+t.w&&p.y+p.r>t.y&&p.y-p.r<t.y+t.h;else hit=p.x+p.w/2>t.x&&p.x-p.w/2<t.x+t.w&&p.y+p.h/2>t.y&&p.y-p.h/2<t.y+t.h;}
+    const hit=t&&!t.dead&&projectileConnects(p,t);
     if(hit){t.hit(p.dmg,p.kx,p.ky,p.owner,p.status||{});effects.push({type:'burst',x:p.x,y:p.y,color:p.color,t:0,life:.2});if(p.explode)radialPoint(p.x,p.y,p.owner,t,p.explode,55,p.status||{});p.life=0;}
   }
   projectiles=projectiles.filter(p=>p.life>0&&p.x>-100&&p.x<1300&&p.y>-250&&p.y<760);
 }
-function radialPoint(x,y,u,t,r,dmg,status={}){const dx=t.x+t.w/2-x,dy=t.y+t.h/2-y;if(Math.hypot(dx,dy)<r)t.hit(dmg,Math.sign(dx||1)*320,-240,u,status);effects.push({type:'ring',x,y,color:u.id==='mage'?elementColor(u.element):u.c.accent,t:0,life:.25,r});}
+function radialPoint(x,y,u,t,r,dmg,status={}){const dx=t.x+t.w/2-x,dy=t.y+t.h/2-y;if(Math.hypot(dx,dy)<r+8)t.hit(dmg,Math.sign(dx||1)*320,-240,u,status);effects.push({type:'ring',x,y,color:u.id==='mage'?elementColor(u.element):u.c.accent,t:0,life:.25,r});}
 
-function draw(now){drawBackground();drawPlatforms();drawProjectiles();drawEffects('back');fighters.forEach(f=>f.draw(now));drawEffects('front');}
+function draw(now){drawBackground();drawPlatforms();drawProjectiles();drawEffects('back',now);fighters.forEach(f=>f.draw(now));drawEffects('front',now);}
 function drawSpellArt(row,frame,x,y,width,height){
   if(!spellArt.complete||!spellArt.naturalWidth)return;
   ctx.drawImage(spellArt,frame*192,row*120,192,120,x,y,width,height);
@@ -534,7 +654,7 @@ function drawGoddess(e,frame){
     fighter.x+fighter.w/2-112,fighter.y-138-height,224,184);
 }
 
-function drawEffects(layer='front'){
+function drawEffects(layer,now){
   for(const e of effects){
     if((e.layer||'front')!==layer)continue;
     const progress=Math.min(1,Math.max(0,e.t/e.life));
@@ -559,13 +679,15 @@ function drawEffects(layer='front'){
     }else if(e.type==='axeSpinHalf'){
       const front=e.half==='bottom';
       const row=(e.big?10:8)+(front?1:0);
-      const phase=(e.t*18)%6;
+      const phase=valkyrieSpinProgress(now-e.startedAt,e.big)*6;
       const current=Math.floor(phase),mix=phase-current;
       const x=e.owner.x+e.owner.w/2,y=e.owner.y+e.owner.h/2+7;
+      ctx.translate(x,y);
+      ctx.scale(e.owner.facing,1);
       ctx.globalAlpha=1-mix;
-      drawCombatArt(row,current,x,y,e.r*2.26,124);
+      drawCombatArt(row,current,0,0,e.r*2.26,124);
       ctx.globalAlpha=mix;
-      drawCombatArt(row,(current+1)%6,x,y,e.r*2.26,124);
+      drawCombatArt(row,(current+1)%6,0,0,e.r*2.26,124);
     }else if(e.type==='dashWind'){
       ctx.translate(e.owner.x+e.owner.w/2-e.dir*progress*30,e.owner.y+20);
       ctx.scale(e.dir,1);

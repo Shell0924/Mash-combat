@@ -46,6 +46,9 @@ body{min-height:100vh}
 .selection-footer{margin-top:auto;padding-top:20px}
 .unreleased-card,.unreleased-card:hover{cursor:default;transform:none;border-color:#bac8ce;box-shadow:3px 3px 0 #bac8ce}
 .unreleased-card .char-card-top{cursor:default}
+.char-icon--portrait{width:84px;height:60px;margin-right:0;border-radius:12px;background:color-mix(in srgb,var(--char-color) 30%,white)}
+.char-icon--portrait img{display:block;width:100%;height:100%;padding:3px;object-fit:contain;object-position:center}
+@media(max-width:760px){.char-icon--portrait{width:min(72px,65%);height:50px}}
 .unreleased-icon{background:#e8eff2;color:#8799a1;box-shadow:none}
 .unreleased-icon b{text-shadow:none}
 .unreleased-card>strong{color:#64737a}
