@@ -25,8 +25,9 @@ let selection={p1:'swordsman',p2:'archer',map:0};
 let activePlayer='p1';
 const keys={};
 const blocked=['KeyW','KeyA','KeyD','KeyQ','KeyE','KeyR','KeyF','KeyS','KeyI','KeyJ','KeyL','KeyU','KeyO','KeyP','Semicolon','KeyK','Space'];
-addEventListener('keydown',e=>{keys[e.code]=true;if(blocked.includes(e.code))e.preventDefault();});
-addEventListener('keyup',e=>{keys[e.code]=false;if(blocked.includes(e.code))e.preventDefault();});
+addEventListener('keydown',e=>{if(running&&blocked.includes(e.code)){keys[e.code]=true;e.preventDefault();}});
+addEventListener('keyup',e=>{keys[e.code]=false;if(running&&blocked.includes(e.code))e.preventDefault();});
+addEventListener('blur',()=>{for(const code of blocked)keys[code]=false;});
 
 function buildRoster(){
   const el=document.getElementById('characterRoster'); el.innerHTML='';
@@ -127,7 +128,9 @@ function spritePose(f,now){
     const element=f.id==='mage'?f.element:0;
     const row=actionRows[action]+element*5+(awakened?5:0);
     const earthCast=f.id==='mage'&&action==='s2'&&f.element===3;
-    const frame=earthCast&&elapsed>=595&&elapsed<645?3:frameAt(timestamps,elapsed);
+    const orbCast=f.id==='mage'&&action==='s2'&&f.element===2;
+    const frame=earthCast&&elapsed>=595&&elapsed<645?3
+      :frameAt(orbCast?[0,45,95,155,250,305]:timestamps,elapsed);
     if(action==='release')return [4+f.releaseArrowCount,Math.min(5,1+frame)];
     return [row,frame];
   }
@@ -194,12 +197,17 @@ const maps=[
   [[0,610,250,40],[950,610,250,40],[300,535,220,28],[680,535,220,28],[110,440,220,26],[870,440,220,26],[455,390,290,26],[230,285,150,24],[820,285,150,24],[490,190,220,24]]
 ];
 let fighters=[],projectiles=[],effects=[],platforms=[],running=false,last=0,winner=null;
+const archerBasicWindup=62;
+const archerBurstShots=[45,150,255];
+const lightningOrb={windup:250,speed:900};
 
 class Fighter{
   constructor(player,id,x){
     const c=chars[id];
     Object.assign(this,{player,id,c,x,y:310,w:46,h:56,vx:0,vy:0,hp:c.hp,maxHp:c.hp,ult:0,facing:player===1?1:-1,onGround:false,inv:0,dodgeInv:0,hurtInv:0,lock:0,dead:false});
     this.cd={basic:0,s1:0,s2:0,ult:0,dodge:0};
+    this.cdStart={basic:0,s1:0,s2:0,ult:0,dodge:0};
+    this.archerShotReady=0;this.archerShotStart=0;
     this.prev={}; this.burnUntil=0; this.nextBurn=0; this.slowUntil=0; this.stunUntil=0; this.defDownUntil=0;
     this.spriteAction='';this.spriteActionStart=0;this.spriteActionUntil=0;
     this.stepDistance=0;this.landUntil=0;
@@ -311,10 +319,14 @@ class Fighter{
     this.swordRush=null;
     this.spriteActionUntil=now;
   }
+  setCooldown(type,now,duration){
+    this.cdStart[type]=now;
+    this.cd[type]=now+duration;
+  }
   releaseArcherCharge(now){
     const count=chargedArrowCount(now-this.chargeStart);
     this.releaseArrowCount=count;
-    this.charging=false;this.lock=now+220;this.cd.s2=now+3400;this.ult=Math.min(100,this.ult+6);
+    this.charging=false;this.lock=now+220;this.setCooldown('s2',now,3400);this.ult=Math.min(100,this.ult+6);
     this.spriteAction='release';this.spriteActionStart=now;this.spriteActionUntil=now+340;
     afterPose(this,48,()=>fireMultiShot(this,count));
   }
@@ -324,16 +336,22 @@ class Fighter{
   }
   attack(type,now){
     const base={basic:360,s1:1800,s2:3000,ult:8500}[type]; if(now<this.cd[type])return;if(type==='ult'&&this.ult<100)return;
+    if(this.id==='archer'&&(type==='basic'||type==='s1')){
+      if(now<this.archerShotReady)return;
+      const recovery=type==='basic'?archerBasicWindup+220:archerBurstShots.at(-1)+300;
+      this.archerShotStart=now;this.archerShotReady=now+recovery;
+    }
     // 법사의 1스킬은 속성 전환이며 짧은 쿨타임
-    const cd=this.id==='mage'&&type==='s1'?550:base;
-    this.cd[type]=now+cd;this.lock=now+(type==='ult'?420:120);
+    const cd=this.id==='mage'&&type==='s1'?550
+      :this.id==='archer'&&type==='basic'?460:base;
+    this.setCooldown(type,now,cd);this.lock=now+(type==='ult'?420:120);
     this.spriteAction=type;this.spriteActionStart=now;this.spriteActionUntil=now+({basic:265,s1:this.id==='mage'?265:390,s2:340,ult:980}[type]);
     if(this.id==='mage'&&type==='s2'&&this.element===3)this.spriteActionUntil=now+680;
     if(type==='ult')this.ult=0;else if(!(this.id==='mage'&&type==='s1'))this.ult=Math.min(100,this.ult+(type==='basic'?3:6));
     performAttack(this,type,now);
   }
   dodge(now){
-    if(now<this.cd.dodge)return;this.cd.dodge=now+2100;this.lock=now+170;
+    if(now<this.cd.dodge)return;this.setCooldown('dodge',now,2100);this.lock=now+170;
     this.spriteAction='dodge';this.spriteActionStart=now;this.spriteActionUntil=now+300;
     const dir=this.down('left')?-1:this.down('right')?1:this.facing;
     this.facing=dir;
@@ -434,9 +452,11 @@ function performAttack(u,type,now){const t=other(u),d=u.facing;
       u.lock=u.spriteActionUntil=now+swordUltimate.end;
     }
   }else if(u.id==='archer'){
-    if(type==='basic')afterPose(u,62,()=>arrowShot(u,62,900,0));
-    if(type==='s1')[0,1,2].forEach(i=>afterPose(u,45+i*105,()=>arrowShot(u,47,980,(i-1)*.025)));
-    if(type==='ult'){flash('#c9ff52');afterPose(u,205,()=>effects.push({type:'bowVolley',x:u.x+23,y:u.y,color:'#ffeabb',t:0,life:.45}));const rainCount=56;for(let i=0;i<rainCount;i++){setTimeout(()=>{if(!running)return;projectiles.push({kind:'arrow',x:20+(i%(rainCount/2))*(1160/((rainCount/2)-1))+((Math.floor(i/(rainCount/2))%2)*10),y:-30-Math.random()*180,vx:(Math.random()-.5)*35,vy:720+Math.random()*170,w:5,h:26,color:'#eaffc9',owner:u,target:t,dmg:34,kx:(Math.random()-.5)*220,ky:140,life:2.0});},520+i*18);}}
+    if(type==='basic')afterPose(u,archerBasicWindup,()=>arrowShot(u,62,900,0));
+    if(type==='s1')archerBurstShots.forEach((delay,i)=>{
+      afterPose(u,delay,()=>arrowShot(u,47,980,(i-1)*.025,i<2?110:260,i<2?-30:-70,d));
+    });
+    if(type==='ult'){flash('#c9ff52');afterPose(u,205,()=>effects.push({type:'bowVolley',x:u.x+23,y:u.y,color:'#ffeabb',t:0,life:.45}));const rainCount=56;for(let i=0;i<rainCount;i++){setTimeout(()=>{if(!running)return;projectiles.push({kind:'arrow',rain:true,x:20+(i%(rainCount/2))*(1160/((rainCount/2)-1))+((Math.floor(i/(rainCount/2))%2)*10),y:-30-Math.random()*180,vx:(Math.random()-.5)*35,vy:720+Math.random()*170,w:5,h:26,color:'#eaffc9',owner:u,target:t,dmg:34,kx:(Math.random()-.5)*220,ky:140,life:2.0});},520+i*18);}}
   }else if(u.id==='valkyrie'){
     const aw=now>=u.awakenedFrom&&now<u.awakenedUntil;
     if(type==='basic')afterPose(u,72,()=>{effects.push({type:'axeArc',x:u.x+u.w/2+d*46,y:u.y+20,color:aw?'#ffe24c':'#f2f6ff',t:0,life:aw?.3:.22,dir:d,big:aw});melee(u,t,70,82,64,aw?105:76,aw?520:410,aw?-230:-160);});
@@ -463,7 +483,11 @@ function performAttack(u,type,now){const t=other(u),d=u.facing;
   }else if(u.id==='mage'){
     if(type==='basic'){const element=u.element;afterPose(u,60,()=>magicShot(u,48,720,element));}
     if(type==='s1'){u.element=(u.element+1)%4;effects.push({type:'elementSwitch',x:u.x+23,y:u.y+20,element:u.element,color:elementColor(u.element),t:0,life:.45});u.lock=now+100;}
-    if(type==='s2'){const element=u.element;afterPose(u,75,()=>elementSpell(u,t,element));}
+    if(type==='s2'){
+      const element=u.element;
+      if(element===2)castLightningOrb(u,t,d,now);
+      else afterPose(u,75,()=>elementSpell(u,t,element));
+    }
     if(type==='ult'){flash('#f3f2ff');const cols=['#ff6a3d','#70d8ff','#ffe655','#a9784d'];for(let i=0;i<16;i++)setTimeout(()=>{if(!running)return;const e=i%4;projectiles.push({kind:'orb',element:e,x:u.x+23,y:u.y+18,vx:u.facing*(420+Math.random()*250),vy:(Math.random()-.5)*520,r:10,color:cols[e],owner:u,target:t,dmg:36,kx:u.facing*260,ky:-180,life:1.7,status:elementStatus(e)});},110+i*55);effects.push({type:'elementStorm',x:u.x+23,y:u.y+20,color:'#ffffff',t:0,life:1.25});}
   }
 }
@@ -526,15 +550,29 @@ function melee(u,t,off,w,h,dmg,kx,ky){
   }
 }
 function radial(u,t,r,dmg,kx,ky){const dx=(t.x+t.w/2)-(u.x+u.w/2),dy=(t.y+t.h/2)-(u.y+u.h/2);if(Math.hypot(dx,dy)<r)t.hit(dmg,Math.sign(dx||1)*kx,ky,u);}
-function arrowShot(u,dmg,speed,angle=0){projectiles.push({kind:'arrow',x:u.x+u.w/2+u.facing*35,y:u.y+20,vx:u.facing*speed,vy:Math.sin(angle)*speed,w:22,h:5,color:'#f4f1df',owner:u,target:other(u),dmg,kx:u.facing*260,ky:-70,life:1.8});}
+function arrowShot(u,dmg,speed,angle=0,kx=260,ky=-70,dir=u.facing){
+  projectiles.push({kind:'arrow',x:u.x+u.w/2+dir*35,y:u.y+20,vx:dir*speed,
+    vy:Math.sin(angle)*speed,w:22,h:5,color:'#f4f1df',owner:u,target:other(u),dmg,kx:dir*kx,ky,life:1.8});
+}
 function fireMultiShot(u,count){for(let i=0;i<count;i++){const spread=(i-(count-1)/2)*.035;projectiles.push({kind:'arrow',x:u.x+u.w/2+u.facing*35,y:u.y+20+i*.7,vx:u.facing*(840-Math.abs(spread)*300),vy:spread*800,w:22,h:5,color:'#f5ffe3',owner:u,target:other(u),dmg:31,kx:u.facing*180,ky:-55,life:1.8,status:{ignoreHurtInv:true}});}effects.push({type:'multiShot',x:u.x+23+u.facing*40,y:u.y+20,color:'#c9ff52',t:0,life:.35,dir:u.facing});}
 function magicShot(u,dmg,speed,e){projectiles.push({kind:'mageBasic',element:e,x:u.x+23+u.facing*34,y:u.y+19,vx:u.facing*speed,vy:0,r:9,color:elementColor(e),owner:u,target:other(u),dmg,kx:u.facing*230,ky:-95,life:1.8,status:elementStatus(e)});}
 function elementStatus(e){return e===0?{burn:2200}:e===1?{slow:1800}:e===2?{stun:330}:{defDown:2600};}
+function castLightningOrb(u,t,dir,now){
+  u.lock=now+lightningOrb.windup;
+  const cue={type:'lightningCharge',owner:u,dir,t:0,life:lightningOrb.windup/1000};
+  effects.push(cue);
+  afterPose(u,lightningOrb.windup,()=>{
+    cue.life=0;
+    if(u.spriteAction!=='s2'||u.spriteActionStart!==now||u.carriedBy||performance.now()<u.stunUntil)return;
+    projectiles.push({kind:'lightningOrb',x:u.x+u.w/2+dir*34,y:u.y+19,
+      vx:dir*lightningOrb.speed,vy:0,w:24,h:8,color:elementColor(2),owner:u,target:t,
+      dmg:90,kx:dir*220,ky:0,life:(canvas.width+100)/lightningOrb.speed,status:{stun:200}});
+  });
+}
 function elementSpell(u,t,e){
   if(e===0){projectiles.push({kind:'fireball',x:u.x+23+u.facing*35,y:u.y+22,vx:u.facing*560,vy:0,r:18,color:'#ff6335',owner:u,target:t,dmg:92,kx:u.facing*390,ky:-160,life:1.8,status:{burn:3000},explode:90});}
   if(e===1){for(let i=-1;i<=1;i++)projectiles.push({kind:'ice',x:u.x+23+u.facing*30,y:u.y+20+i*10,vx:u.facing*(600-Math.abs(i)*60),vy:i*55,w:25,h:8,color:'#78dcff',owner:u,target:t,dmg:38,kx:u.facing*220,ky:-80,life:1.7,status:{slow:2800}});}
-  if(e===2){const dx=Math.abs((t.x+t.w/2)-(u.x+23));if(dx<436){t.hit(115,Math.sign(t.x-u.x)*260,-180,u,{stun:650});effects.push({type:'lightning',x1:u.x+23,y1:u.y+15,x2:t.x+23,y2:t.y+15,color:'#fff04d',t:0,life:.28});}else effects.push({type:'lightning',x1:u.x+23,y1:u.y+15,
-    x2:u.x+23+u.facing*135,y2:u.y+15,color:'#fff04d',t:0,life:.25});}
+
   if(e===3){
     // 상대 발밑 지면을 먼저 붉게 예고한 뒤, 그 위치에서 땅 가시가 솟는다.
     const targetX=t.x+t.w/2;
@@ -569,6 +607,8 @@ function startGame(){
   selectScreen.classList.remove('active');selectScreen.hidden=true;gameScreen.hidden=false;gameScreen.classList.add('active');resultPanel.classList.add('hidden');winner=null;
   platforms=maps[selection.map].map(x=>[...x]);projectiles=[];effects=[];fighters=[new Fighter(1,selection.p1,300),new Fighter(2,selection.p2,860)];running=true;last=performance.now();
   document.getElementById('p1Name').textContent=chars[selection.p1].name;document.getElementById('p2Name').textContent=chars[selection.p2].name;
+  for(const fighter of fighters)buildSkillHud(fighter);
+  updateHud(last);
   roundText.classList.remove('hidden');roundText.style.animation='none';void roundText.offsetWidth;roundText.style.animation='fight .8s forwards';setTimeout(()=>roundText.classList.add('hidden'),820);requestAnimationFrame(loop);
 }
 function endGame(w){if(!running)return;running=false;winner=w;document.getElementById('winnerText').textContent=`${w.player}P WIN!`;document.getElementById('winnerText').style.color=w.c.accent;document.getElementById('winnerSub').textContent=`${w.c.name} 승리`;resultPanel.classList.remove('hidden');}
@@ -587,20 +627,104 @@ function loop(now){
   draw(now);updateHud(now);requestAnimationFrame(loop);
 }
 
-function projectileConnects(p,t){
-  const halfWidth=p.r??p.w/2,halfHeight=p.r??p.h/2;
-  const padX=p.r?4:3,padY=4;
-  return p.x+halfWidth+padX>t.x&&p.x-halfWidth-padX<t.x+t.w
-    &&p.y+halfHeight+padY>t.y&&p.y-halfHeight-padY<t.y+t.h;
+// First contact along a segment. Infinity means the segment missed.
+function segmentBox(x,y,dx,dy,left,top,right,bottom){
+  let enter=0,exit=1;
+  for(const [start,delta,min,max] of [[x,dx,left,right],[y,dy,top,bottom]]){
+    if(delta===0){
+      if(start<min||start>max)return Infinity;
+      continue;
+    }
+    const a=(min-start)/delta,b=(max-start)/delta;
+    enter=Math.max(enter,Math.min(a,b));
+    exit=Math.min(exit,Math.max(a,b));
+    if(enter>exit)return Infinity;
+  }
+  return enter;
+}
+function segmentCircle(x,y,dx,dy,cx,cy,r){
+  const rx=x-cx,ry=y-cy,c=rx*rx+ry*ry-r*r;
+  if(c<=0)return 0;
+  const a=dx*dx+dy*dy,b=rx*dx+ry*dy;
+  const discriminant=b*b-a*c;
+  if(!a||discriminant<0)return Infinity;
+  const t=(-b-Math.sqrt(discriminant))/a;
+  return t>=0&&t<=1?t:Infinity;
+}
+function terrainContact(x,y,dx,dy,r=0){
+  let first=Infinity;
+  for(const [left,top,w,h] of platforms){
+    const right=left+w,bottom=top+h;
+    if(!r){
+      first=Math.min(first,segmentBox(x,y,dx,dy,left,top,right,bottom));
+      continue;
+    }
+    // A true circular sweep uses flat edges and round corners.
+    first=Math.min(first,
+      segmentBox(x,y,dx,dy,left-r,top,right+r,bottom),
+      segmentBox(x,y,dx,dy,left,top-r,right,bottom+r));
+    for(const cx of [left,right]){
+      for(const cy of [top,bottom])first=Math.min(first,segmentCircle(x,y,dx,dy,cx,cy,r));
+    }
+  }
+  return first;
+}
+function arrowArtWidth(p){return p.h>p.w?91:107;}
+function projectileImpact(p,dt){
+  const dx=p.vx*dt,dy=p.vy*dt;
+  const arrow=p.kind==='arrow';
+  const speed=Math.hypot(p.vx,p.vy)||1;
+  // Row 15's visible arrow point is 23 atlas pixels ahead of its center.
+  const tip=arrow?arrowArtWidth(p)*23/224:0;
+  const tx=p.vx/speed*tip,ty=p.vy/speed*tip;
+  const terrainRadius=arrow?0:p.kind==='fireball'?7:p.kind==='lightningOrb'?5:4;
+  if(!p.spawnChecked){
+    p.spawnChecked=true;
+    // A shot drawn in front of the fighter cannot spawn across a platform edge.
+    if(p.owner&&!p.rain){
+      const sx=p.owner.x+p.owner.w/2;
+      const start=terrainContact(sx,p.y,p.x+tx-sx,ty,terrainRadius);
+      if(start!==Infinity){
+        return {x:sx+(p.x+tx-sx)*start,y:p.y+ty*start,target:false};
+      }
+    }
+  }
+  const terrain=terrainContact(p.x+tx,p.y+ty,dx,dy,terrainRadius);
+  const t=p.target;
+  const hw=(p.r??p.w/2)+(p.r?4:3),hh=(p.r??p.h/2)+4;
+  const target=t&&!t.dead
+    ?segmentBox(p.x,p.y,dx,dy,t.x-hw,t.y-hh,t.x+t.w+hw,t.y+t.h+hh)
+    :Infinity;
+  const first=Math.min(terrain,target);
+  if(first===Infinity)return null;
+  const hitsFighter=target<terrain;
+  return {x:p.x+dx*first+(hitsFighter?0:tx),y:p.y+dy*first+(hitsFighter?0:ty),target:hitsFighter};
 }
 function updateProjectiles(dt){
-  for(const p of projectiles){p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;const t=p.target;
-    const hit=t&&!t.dead&&projectileConnects(p,t);
-    if(hit){t.hit(p.dmg,p.kx,p.ky,p.owner,p.status||{});effects.push({type:'burst',x:p.x,y:p.y,color:p.color,t:0,life:.2});if(p.explode)radialPoint(p.x,p.y,p.owner,t,p.explode,55,p.status||{});p.life=0;}
+  for(const p of projectiles){
+    const travel=Math.min(dt,p.life);
+    const impact=projectileImpact(p,travel);
+    if(impact){
+      const {x,y,target}=impact;
+      if(target)p.target.hit(p.dmg,p.kx,p.ky,p.owner,p.status||{});
+      effects.push({type:'burst',x,y,color:p.color,t:0,life:.2});
+      if(p.explode)radialPoint(x,y,p.owner,p.target,p.explode,55);
+      p.life=0;
+    }else{
+      p.x+=p.vx*travel;
+      p.y+=p.vy*travel;
+      p.life-=dt;
+    }
   }
   projectiles=projectiles.filter(p=>p.life>0&&p.x>-100&&p.x<1300&&p.y>-250&&p.y<760);
 }
-function radialPoint(x,y,u,t,r,dmg,status={}){const dx=t.x+t.w/2-x,dy=t.y+t.h/2-y;if(Math.hypot(dx,dy)<r+8)t.hit(dmg,Math.sign(dx||1)*320,-240,u,status);effects.push({type:'ring',x,y,color:u.id==='mage'?elementColor(u.element):u.c.accent,t:0,life:.25,r});}
+function radialPoint(x,y,u,t,r,dmg){
+  const dx=t.x+t.w/2-x,dy=t.y+t.h/2-y;
+  if(!t.dead&&Math.hypot(dx,dy)<r+8&&terrainContact(x,y,dx,dy)===Infinity){
+    t.hit(dmg,Math.sign(dx||1)*320,-240,u);
+  }
+  effects.push({type:'ring',x,y,color:u.id==='mage'?elementColor(u.element):u.c.accent,t:0,life:.25,r});
+}
 
 function draw(now){drawBackground();drawPlatforms();drawProjectiles();drawEffects('back',now);fighters.forEach(f=>f.draw(now));drawEffects('front',now);}
 function drawSpellArt(row,frame,x,y,width,height){
@@ -612,6 +736,32 @@ function drawCombatArt(row,frame,x,y,width,height){
   if(!combatArt.complete||!combatArt.naturalWidth)return;
   ctx.drawImage(combatArt,frame*224,row*160,224,160,x-width/2,y-height/2,width,height);
 }
+function drawLightningOrb(frame){
+  const flicker=frame*Math.PI/3;
+  ctx.lineJoin="round";ctx.lineCap="round";
+  ctx.beginPath();ctx.arc(0,0,13,0,Math.PI*2);
+  ctx.fillStyle="#d19028";ctx.fill();
+  ctx.strokeStyle="#392936";ctx.lineWidth=2.5;ctx.stroke();
+  ctx.beginPath();ctx.arc(-2,-2,10,0,Math.PI*2);
+  ctx.fillStyle="#ffdb54";ctx.fill();
+  ctx.beginPath();ctx.arc(-3,-3,6.5,0,Math.PI*2);
+  ctx.fillStyle="#fff6c7";ctx.fill();
+  ctx.beginPath();
+  for(let i=0;i<3;i++){
+    const angle=flicker+i*Math.PI*2/3;
+    const x=(radius,offset)=>Math.cos(angle+offset)*radius;
+    const y=(radius,offset)=>Math.sin(angle+offset)*radius;
+    ctx.moveTo(x(10,-.4),y(10,-.4));
+    ctx.lineTo(x(16,-.12),y(16,-.12));
+    ctx.lineTo(x(13,.28),y(13,.28));
+    ctx.lineTo(x(19,.52),y(19,.52));
+  }
+  ctx.strokeStyle="#392936";ctx.lineWidth=3.4;ctx.stroke();
+  ctx.strokeStyle="#ffdf65";ctx.lineWidth=2;ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-25,-4);ctx.lineTo(-19,-5);
+  ctx.moveTo(-22,5);ctx.lineTo(-17,4);
+  ctx.strokeStyle="#ffdf65";ctx.lineWidth=1.6;ctx.stroke();
+}
 function drawProjectiles(){
   for(const p of projectiles){
     ctx.save();
@@ -619,7 +769,9 @@ function drawProjectiles(){
     ctx.rotate(Math.atan2(p.vy,p.vx));
     const frame=Math.max(0,Math.floor((2-p.life)*19))%6;
     if(p.kind==='arrow'){
-      drawCombatArt(15,0,0,0,p.h>p.w?91:107,78);
+      drawCombatArt(15,0,0,0,arrowArtWidth(p),78);
+    }else if(p.kind==='lightningOrb'){
+      drawLightningOrb(frame);
     }else if(p.kind==='fireball'){
       drawSpellArt(0,frame,-75,-35,96,70);
     }else if(p.kind==='ice'){
@@ -700,10 +852,13 @@ function drawEffects(layer,now){
     }else if(e.type==='ring'){
       const radius=e.r||100;
       drawCombatArt(25,frame,e.x,e.y,radius*2.8,radius*2.1);
-    }else if(e.type==='lightning'){
-      const dx=e.x2-e.x1,dy=e.y2-e.y1;
-      ctx.translate(e.x1,e.y1);ctx.rotate(Math.atan2(dy,dx));
-      drawSpellArt(2,Math.floor(e.t*32)%6,-4,-27,Math.hypot(dx,dy)+8,54);
+    }else if(e.type==='lightningCharge'){
+      ctx.translate(e.owner.x+e.owner.w/2+e.dir*34,e.owner.y+19);
+      ctx.scale(e.dir,1);
+      ctx.globalAlpha=.48+.48*progress;
+      const scale=.18+.12*progress;
+      ctx.scale(scale,scale);
+      drawLightningOrb(frame);
     }else if(e.type==='earthWarning'){
       const pulse=.87+.13*Math.sin(progress*Math.PI*7);
       drawCombatArt(23,frame,e.x,e.y-3-38*pulse,(e.r||72)*2.26,160*pulse);
@@ -714,4 +869,56 @@ function drawEffects(layer,now){
   }
 }
 
-function updateHud(now){if(fighters.length<2)return;const[a,b]=fighters;document.getElementById('p1Hp').style.width=`${100*a.hp/a.maxHp}%`;document.getElementById('p2Hp').style.width=`${100*b.hp/b.maxHp}%`;document.getElementById('p1Ult').style.width=`${a.ult}%`;document.getElementById('p2Ult').style.width=`${b.ult}%`;}
+const hudSkills=['basic','s1','s2','ult','dodge'];
+const hudSkillNames={
+  swordsman:['베기','돌진 베기','X자 베기','찌르고 올려베기','돌진 회피'],
+  archer:['화살 쏘기','3연사','다중사','화살비','돌진 회피'],
+  valkyrie:['도끼 휘두르기','돌진 내려찍기','도끼 돌리기','발키리 강림','몸통박치기'],
+  mage:['마법 투사체','속성 전환','원소 마법','4원소 폭주','순간 이동']
+};
+function buildSkillHud(f){
+  const strip=document.getElementById('p'+f.player+'Skills');
+  const hp=document.getElementById('p'+f.player+'Hp');
+  const sp=document.getElementById('p'+f.player+'Ult');
+  f.hud={hp,sp,slots:[]};
+  strip.replaceChildren();
+  hudSkills.forEach((skill,index)=>{
+    const slot=document.createElement('div');
+    const key=f.bind[skill]==='Semicolon'?';':f.bind[skill].slice(3);
+    slot.className='skill-slot';slot.title=hudSkillNames[f.id][index]+' · '+key;
+    slot.setAttribute('aria-label',slot.title);
+    slot.style.setProperty('--icon-x',index*25+'%');
+    slot.innerHTML='<span class="skill-art" aria-hidden="true"></span><kbd aria-hidden="true"></kbd><span class="skill-status" aria-hidden="true"></span>';
+    slot.querySelector('kbd').textContent=key;
+    f.hud.slots.push({slot,status:slot.querySelector('.skill-status')});
+    strip.appendChild(slot);
+  });
+}
+function skillHudState(f,type,now){
+  let end=f.cd[type],start=f.cdStart[type];
+  if(f.id==='archer'&&(type==='basic'||type==='s1')&&f.archerShotReady>end){
+    end=f.archerShotReady;start=f.archerShotStart;
+  }
+  if(now<end){
+    const remaining=end-now;
+    return {unfilled:100*remaining/Math.max(1,end-start),text:(Math.ceil(remaining/100)/10).toFixed(1)};
+  }
+  if(type==='ult'&&f.ult<100)return {unfilled:100,text:Math.floor(f.ult)+'%'};
+  if(type==='s2'&&f.charging)return {unfilled:0,text:'충전'};
+  return {unfilled:0,text:''};
+}
+function updateHud(now){
+  for(const f of fighters){
+    if(!f.hud)continue;
+    f.hud.hp.style.width=100*f.hp/f.maxHp+'%';
+    f.hud.sp.style.width=f.ult+'%';
+    const row=f.id==='mage'?4+f.element:f.id==='valkyrie'
+      ?(now>=f.awakenedFrom&&now<f.awakenedUntil?3:2):f.id==='archer'?1:0;
+    f.hud.slots.forEach(({slot,status},index)=>{
+      const {unfilled,text}=skillHudState(f,hudSkills[index],now);
+      slot.style.setProperty('--icon-y',row/7*100+'%');
+      slot.style.setProperty('--unfilled',Math.min(100,unfilled)+'%');
+      if(status.textContent!==text)status.textContent=text;
+    });
+  }
+}

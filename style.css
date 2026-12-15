@@ -38,12 +38,12 @@ body{overflow:auto;background:#eaf7fb;color:#10131b}
 
 /* Fit the app to the browser viewport and remove the unused dark gutter. */
 html,body{height:100%;background:#eaf9fc}
-body{min-height:100vh}
-.app{display:flex;flex-direction:column;width:min(1240px,100%);height:calc(100vh - 40px);min-height:0}
+body{--app-gutter:clamp(8px,2vmin,20px);padding:var(--app-gutter);min-height:100dvh}
+.app{display:flex;flex-direction:column;width:min(1240px,100%);height:calc(100dvh - 2 * var(--app-gutter));min-height:0}
 .screen.title-screen.active,.screen.select-screen.active,.screen.game-screen.active{height:100%;flex:1}
-.screen.select-screen.active{display:flex;flex-direction:column}
+.screen.select-screen.active{display:flex;flex-direction:column;--selection-inset:clamp(12px,3vw,34px);padding:0}
 .roster-grid{align-content:start}
-.selection-footer{margin-top:auto;padding-top:20px}
+.selection-footer{flex:0 0 auto;flex-wrap:wrap;margin:0;padding:12px var(--selection-inset);gap:10px;border-top:2px solid #c1dce4;background:#f5fcfe}
 .unreleased-card,.unreleased-card:hover{cursor:default;transform:none;border-color:#bac8ce;box-shadow:3px 3px 0 #bac8ce}
 .unreleased-card .char-card-top{cursor:default}
 .char-icon--portrait{width:84px;height:60px;margin-right:0;border-radius:12px;background:color-mix(in srgb,var(--char-color) 30%,white)}
@@ -67,3 +67,42 @@ body{min-height:100vh}
 button{position:relative;transition:filter .14s ease,transform .14s ease}
 button:hover::after{position:absolute;inset:0;z-index:1;content:"";border-radius:inherit;background:rgba(100,110,118,.16);pointer-events:none}
 @media(max-width:600px){.select-heading-actions{gap:7px}.select-heading-actions p{font-size:11px}.return-title-btn{flex-basis:34px;width:34px;height:34px;font-size:25px}}
+
+
+/* Scroll the roster separately and reserve viewport space for the arena. */
+.selection-content{flex:1 1 auto;min-height:0;overflow-y:auto;scroll-padding:8px;padding:var(--selection-inset);overscroll-behavior-y:contain}
+.selection-footer .map-select{min-width:0;flex-wrap:wrap}
+.screen.title-screen.active{min-height:0;overflow:auto}
+.screen.game-screen.active{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
+.arena{min-width:0;min-height:0;display:grid;place-items:center;container-type:size;background:#0d202b}
+.arena .canvas-wrap{width:min(100%,calc(100cqh * 1200 / 650));aspect-ratio:1200 / 650}
+.game-footer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;background:#07121b}
+.game-footer .controls-guide{gap:6px 16px;flex-wrap:wrap;padding:6px 10px}
+.game-settings-row{padding:5px 8px}
+.round-text{font-size:clamp(24px,11cqh,72px)}
+.result-panel{max-height:calc(100% - 12px);width:min(460px,94%);overflow:auto;padding:clamp(6px,3cqh,28px)}
+.result-panel h2{font-size:clamp(18px,7cqh,45px)}
+.result-panel p{margin:4px 0;font-size:clamp(12px,3cqh,18px)}
+.result-panel button{margin:3px;padding:clamp(5px,1.6cqh,10px) clamp(7px,2cqh,14px);font-size:clamp(11px,2.6cqh,16px)}
+@media(max-height:760px){.hud{height:66px;padding:5px 12px}.hud .bar{height:14px;margin-top:2px}.hud .bar.ult{height:10px}.hud-label{font-size:14px}.game-footer .controls-guide{font-size:11px}}
+@media(max-height:570px){.screen.select-screen.active{--selection-inset:12px}.selection-footer{padding-block:7px}.selection-footer .primary-btn{padding:5px 10px}.hud{height:54px}.hud .bar{height:11px}.hud .bar.ult{height:8px}.game-footer .controls-guide{padding-block:4px;gap:3px 10px}}
+@media(max-width:760px){.selection-footer{flex-direction:row;align-items:center}.selection-footer .primary-btn{margin-left:auto;min-width:125px;gap:8px}.selection-footer .map-label{display:none}}
+@media(max-width:500px){.selection-footer{gap:6px}.game-footer .controls-guide{font-size:10px;gap:3px}.hud{grid-template-columns:minmax(0,1fr) 50px minmax(0,1fr);gap:6px}.hud-center{font-size:11px;letter-spacing:1px}}
+
+/* Compact ability slots share one atlas of the in-game attack poses. */
+.hud{height:auto;min-height:0;--skill-size:42px;--skill-gap:5px}
+.skill-strip{display:flex;gap:var(--skill-gap);margin-top:5px}
+.hud-right .skill-strip{justify-content:flex-end}
+.skill-slot{position:relative;min-width:0;width:var(--skill-size);max-width:calc((100% - 4 * var(--skill-gap)) / 5);aspect-ratio:1;border:2px solid #18242d;border-radius:4px;overflow:hidden;background:#33434d;isolation:isolate}
+.skill-art,.skill-art::before,.skill-art::after{position:absolute;inset:0;pointer-events:none}
+.skill-art::before,.skill-art::after{content:"";background:var(--skill-bg) url("assets/sprites/skill-icons.png") var(--icon-x) var(--icon-y) / 500% 800% no-repeat}
+.skill-art::before{filter:grayscale(1) brightness(.72)}
+.skill-art::after{clip-path:inset(var(--unfilled,0%) 0 0)}
+.skill-slot:nth-child(1){--skill-bg:#775650}.skill-slot:nth-child(2){--skill-bg:#48677c}.skill-slot:nth-child(3){--skill-bg:#536863}.skill-slot:nth-child(4){--skill-bg:#80633a}.skill-slot:nth-child(5){--skill-bg:#645884}
+.skill-slot kbd,.skill-status{position:absolute;z-index:1;color:#fff;line-height:1;font:800 9px/1 Arial,sans-serif;text-shadow:0 1px 2px #10141d;pointer-events:none}
+.skill-slot kbd{top:1px;left:2px}
+.skill-status{bottom:1px;right:1px;border-radius:3px;padding:1px 2px;background:#0c1522dc;font-variant-numeric:tabular-nums}
+.skill-status:empty{display:none}
+@media(max-height:760px){.hud{height:auto;--skill-size:35px}}
+@media(max-height:570px){.hud{height:auto;--skill-size:27px;--skill-gap:3px}.skill-strip{margin-top:3px}}
+@media(max-width:500px){.hud{--skill-gap:3px}.skill-slot{border-width:1px}.skill-slot kbd,.skill-status{font-size:8px}}
