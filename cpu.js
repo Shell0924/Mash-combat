@@ -1,0 +1,202 @@
+class CpuController {
+  constructor(){
+    this.airGoal=null;
+    this.drop=null;
+    this.nextAttack=0;
+    this.nextElement=0;
+    this.nextJump=0;
+    this.releaseChargeAt=0;
+    this.seenShots=new WeakMap();
+  }
+
+  update(f,t,now){
+    const input={};
+    if(f.dead||!t||t.dead||f.carriedBy)return input;
+    const x=f.x+f.w/2,tx=t.x+t.w/2;
+    const dx=tx-x,gap=Math.abs(dx),dy=t.y-f.y;
+    const ranged=f.id==='archer'||f.id==='mage';
+    const shotY=f.y+20;
+    const clear=shotY>=t.y-9&&shotY<=t.y+t.h+9&&terrainContact(x,shotY,dx,0)===Infinity;
+    const incoming=this.observeProjectiles(f,now);
+    const movable=now>=f.stunUntil&&now>f.lock;
+    const floor=this.platformBelow(f);
+    const targetFloor=this.platformBelow(t);
+
+    if(f.onGround){
+      this.airGoal=null;
+      if(this.drop&&floor!==this.drop.from)this.drop=null;
+    }
+    if(this.drop){
+      const {dir,goal,from}=this.drop;
+      this.steer(input,f.y+f.h>from[1]+13?goal-x:dir,0);
+    }else if(this.airGoal!==null){
+      this.steer(input,this.airGoal-x);
+    }else if(f.onGround&&floor&&targetFloor&&floor!==targetFloor&&!(ranged&&clear&&gap<425)){
+      const next=this.route(f,floor,targetFloor);
+      if(next){
+        const [left,right]=this.bounds(floor);
+        const [nextLeft,nextRight]=this.bounds(next);
+        const desired=Math.max(nextLeft,Math.min(nextRight,tx));
+        if(next[1]>floor[1]&&nextLeft<=right&&nextRight>=left){
+          const edges=[floor[0]-f.w/2-3,floor[0]+floor[2]+f.w/2+3]
+            .filter(edge=>edge>=33&&edge<=canvas.width-33);
+          if(edges.length){
+            const edge=edges.reduce((a,b)=>Math.abs(a-desired)<Math.abs(b-desired)?a:b);
+            this.drop={from:floor,dir:Math.sign(edge-x),goal:desired};
+            this.steer(input,edge-x,1);
+            return input;
+          }
+        }
+        const launch=Math.max(left,Math.min(right,desired));
+        this.steer(input,launch-x);
+        if(movable&&!f.charging&&now>=this.nextJump&&Math.abs(launch-x)<12){
+          const reach=this.jumpReach(f,floor,next);
+          this.airGoal=Math.max(nextLeft,Math.min(nextRight,desired,x+reach));
+          if(this.airGoal<x-reach)this.airGoal=x-reach;
+          this.steer(input,this.airGoal-x);
+          input.jump=true;
+          this.nextJump=now+180;
+        }
+      }
+    }else if(!f.onGround){
+      const safe=floor||this.closestLanding(f);
+      if(safe){
+        const [left,right]=this.bounds(safe);
+        this.steer(input,Math.max(left,Math.min(right,tx))-x);
+      }
+    }else if(floor){
+      const [left,right]=this.bounds(floor);
+      const distance=ranged?205:68;
+      const desired=gap<distance-25||gap>distance+35 ? tx-Math.sign(dx||f.facing)*distance : x;
+      this.steer(input,Math.max(left,Math.min(right,desired))-x);
+    }
+
+    if(f.charging){
+      input.s2=now<this.releaseChargeAt;
+      return input;
+    }
+    if(!movable||now<this.nextAttack||input.jump)return input;
+    this.nextAttack=now+235+Math.random()*95;
+
+    if(incoming<Infinity&&f.onGround&&now>=this.nextJump&&Math.random()<.55){
+      // Keep the jump over the current platform instead of leaping into a gap.
+      if(floor){
+        const [left,right]=this.bounds(floor);
+        this.steer(input,Math.max(left,Math.min(right,x))-x);
+      }
+      input.jump=true;
+      this.nextJump=now+440;
+      return input;
+    }
+    const action=this.pickAttack(f,t,now,gap,dy,clear);
+    if(!action)return input;
+    // A short, variable reaction gap keeps it from immediately using every ready skill.
+    this.nextAttack=now+410+Math.random()*220;
+    if(action==='s2'&&f.id==='archer')this.releaseChargeAt=now+700+Math.random()*500;
+    if(action==='s1'&&f.id==='mage')this.nextElement=now+1600;
+    input[action]=true;
+    // Attacks should face the opponent even when the movement plan was retreating.
+    if(action!=='dodge')this.steer(input,dx,0);
+    return input;
+  }
+
+  pickAttack(f,t,now,gap,dy,clear){
+    const ready=type=>now>=f.cd[type]&&
+      (f.id!=='archer'||(type!=='basic'&&type!=='s1')||now>=f.archerShotReady);
+    const near=Math.abs(dy)<80;
+    const threatened=gap<100&&near&&(f.x-t.x)*t.facing>0&&['basic','s1','s2'].includes(t.spriteAction)&&now>=t.spriteActionStart+185&&now<t.spriteActionUntil;
+    if(threatened&&ready('dodge')&&Math.random()<.13)return 'dodge';
+    const targetFoot=t.y+t.h;
+    const descending=Math.abs(t.vy)<120||t.vy>0;
+    const predictedGap=Math.abs((t.x-f.x)+(t.vx-f.vx)*.13);
+    if(f.id==='archer'){
+      if(ready('ult')&&f.ult>=100&&gap<680)return 'ult';
+      if(!clear)return '';
+      if(ready('s2')&&gap>145&&gap<435&&descending&&Math.abs(t.vx)<160&&Math.random()<.4)return 's2';
+      if(ready('s1')&&gap<530)return 's1';
+      return ready('basic')&&gap<560?'basic':'';
+    }
+    if(f.id==='mage'){
+      if(ready('ult')&&f.ult>=100&&gap<360&&Math.abs(dy)<180)return 'ult';
+      if(ready('s2')&&((f.element===3&&t.onGround&&Math.abs(t.vx)<120&&gap<340)
+        ||(f.element!==3&&clear&&gap<435&&(f.element!==2||descending))))return 's2';
+      if(ready('s1')&&now>=this.nextElement&&gap<480&&(f.element!==3||!t.onGround||!ready('s2')))return 's1';
+      return clear&&ready('basic')&&gap<470?'basic':'';
+    }
+    if(!near||targetFoot<f.y-20)return '';
+    const closing=Math.abs(t.x-f.x)>predictedGap;
+    if(ready('ult')&&f.ult>=100&&gap<(f.id==='swordsman'?234:190))return 'ult';
+    if(ready('s2')&&gap<(f.id==='swordsman'?150:80))return 's2';
+    if(ready('s1')&&gap>75&&predictedGap<(closing?232:204))return 's1';
+    return ready('basic')&&gap<126?'basic':'';
+  }
+
+  observeProjectiles(f,now){
+    let first=Infinity;
+    for(const p of projectiles){
+      if(p.target!==f||p.life<=0||Math.abs(p.x-f.x)>400||Math.abs(p.y-f.y)>160)continue;
+      if(!this.seenShots.has(p)){this.seenShots.set(p,now);continue;}
+      if(now-this.seenShots.get(p)<185)continue;
+      const lookAhead=Math.min(.28,p.life);
+      const dx=p.vx*lookAhead,dy=p.vy*lookAhead;
+      const hit=segmentBox(p.x,p.y,dx,dy,f.x-8,f.y-8,f.x+f.w+8,f.y+f.h+8);
+      if(hit===Infinity)continue;
+      const terrain=p.piercesTerrain?Infinity:terrainContact(p.x,p.y,dx,dy,p.r?4:0);
+      if(hit<terrain)first=Math.min(first,hit*lookAhead);
+    }
+    return first;
+  }
+
+  steer(input,delta,deadZone=7){
+    input.left=delta < -deadZone;
+    input.right=delta > deadZone;
+  }
+
+  bounds(platform){
+    const [x,,w]=platform;
+    return [Math.max(33,x+12),Math.min(canvas.width-33,x+w-12)];
+  }
+
+  platformBelow(f){
+    const foot=f.y+f.h;
+    return platforms.reduce((best,p)=>{
+      const [x,y,w]=p;
+      return x<f.x+f.w&&x+w>f.x&&y>=foot-8&&(!best||y<best[1])?p:best;
+    },null);
+  }
+
+  closestLanding(f){
+    const foot=f.y+f.h,x=f.x+f.w/2;
+    let result=null,score=Infinity;
+    for(const p of platforms){
+      if(p[1]<foot)continue;
+      const [left,right]=this.bounds(p);
+      const cost=Math.max(left-x,x-right,0)+(p[1]-foot)*.3;
+      if(cost<score){score=cost;result=p;}
+    }
+    return result;
+  }
+
+  jumpReach(f,from,to){
+    const vertical=to[1]-from[1];
+    const discriminant=f.c.jump**2+3500*vertical;
+    if(discriminant<0)return -1;
+    return f.c.speed*(f.c.jump+Math.sqrt(discriminant))/1750-20;
+  }
+
+  route(f,start,goal){
+    const seen=new Set([start]),queue=[[start,null]];
+    for(let i=0;i<queue.length;i++){
+      const [from,first]=queue[i];
+      const [left,right]=this.bounds(from);
+      for(const to of platforms){
+        if(seen.has(to))continue;
+        const [a,b]=this.bounds(to);
+        if(Math.max(a-right,left-b,0)>this.jumpReach(f,from,to))continue;
+        if(to===goal)return first||to;
+        seen.add(to);queue.push([to,first||to]);
+      }
+    }
+    return null;
+  }
+}

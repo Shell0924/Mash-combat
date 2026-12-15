@@ -30,9 +30,22 @@ body{overflow:auto;background:#eaf7fb;color:#10131b}
 .title-menu::after{inset:3px;z-index:-1;background:#fff;clip-path:polygon(0 8%,100% 0,100% 100%,0 92%)}
 .title-menu-item{display:grid;place-items:center;width:100%;min-height:0;border:0;border-bottom:2px solid #111;background:transparent;color:#111;font:400 clamp(22px,4vw,42px)/1 Arial,"Noto Sans KR",sans-serif;text-align:center}
 .title-menu-item:last-child{border-bottom:0}
-.daidai-btn{cursor:pointer}
-.daidai-btn:hover{background:#f5f3e8}
-.daidai-btn:focus-visible{outline:3px solid #d0c33c;outline-offset:-6px}
+.title-pvp{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:stretch}
+.pvp-trigger,.pvp-options{grid-area:1/1;min-height:0}
+.pvp-trigger,.pvp-choice{min-width:0;border:0;background:transparent;color:inherit;font:inherit}
+.pvp-trigger,.pvp-choice:not(:disabled){cursor:pointer}
+.pvp-trigger:hover,.pvp-choice:not(:disabled):hover{background:#f5f3e8}
+.pvp-trigger:focus-visible,.pvp-choice:focus-visible{outline:3px solid #d0c33c;outline-offset:-5px}
+.pvp-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.pvp-trigger[hidden],.pvp-options[hidden]{display:none}
+.pvp-choice{display:flex;align-items:center;justify-content:center;gap:clamp(2px,1vw,8px);padding:0}
+.pvp-choice+ .pvp-choice{border-left:2px solid #111}
+.pvp-choice:disabled{color:#6e7278;cursor:default}
+.pvp-choice:disabled:hover::after{content:none}
+.pvp-keyboard{position:relative;display:inline-block;flex:0 1 auto;width:clamp(23px,6vw,48px);aspect-ratio:1.65;border:2px solid currentColor;border-radius:4px;background:#faf8eb}
+.pvp-choice:disabled .pvp-keyboard{width:clamp(17px,4.4vw,36px);background:#f0f1f2}
+.pvp-keyboard::before{content:"";position:absolute;inset:18% 12% 32%;background:repeating-linear-gradient(to right,currentColor 0 12%,transparent 12% 20%);mask:linear-gradient(to bottom,#000 0 37%,transparent 37% 58%,#000 58% 95%,transparent 95%)}
+.pvp-keyboard::after{content:"";position:absolute;left:28%;right:28%;bottom:13%;height:10%;border-radius:2px;background:currentColor}
 @media(max-width:600px){.title-screen{gap:10px;padding:20px 14px}.title-logo{font-size:clamp(42px,11vw,64px);letter-spacing:-3px}.title-logo span:last-child{margin-top:8px}.title-menu{flex-basis:48%;margin-right:-8px}.title-menu-item{font-size:clamp(18px,5vw,28px)}}
 .screen.title-screen.active{display:flex}
 
@@ -106,3 +119,28 @@ button:hover::after{position:absolute;inset:0;z-index:1;content:"";border-radius
 @media(max-height:760px){.hud{height:auto;--skill-size:35px}}
 @media(max-height:570px){.hud{height:auto;--skill-size:27px;--skill-gap:3px}.skill-strip{margin-top:3px}}
 @media(max-width:500px){.hud{--skill-gap:3px}.skill-slot{border-width:1px}.skill-slot kbd,.skill-status{font-size:8px}}
+
+
+.controller-toggle{border:1px solid #859aa1;border-radius:4px;background:#f1f7f9;color:#233642;min-width:36px;padding:3px 6px;letter-spacing:0;font:700 11px/1.25 Arial,sans-serif;cursor:pointer}
+.controller-toggle[aria-pressed="true"]{background:#263b66;border-color:#263b66;color:#fff}
+.controller-toggle:focus-visible{outline:2px solid #137bca;outline-offset:2px}
+.skill-strip.is-cpu .skill-slot kbd{display:none}
+
+.title-logo .logo-word{display:flex}
+.logo-word button{padding:0;appearance:none;border:0;background:none;color:inherit;font:inherit;line-height:inherit;letter-spacing:inherit;text-shadow:inherit;-webkit-text-stroke:inherit;cursor:default;-webkit-tap-highlight-color:transparent}
+.logo-word button:hover::after{content:none}
+.logo-word button:focus:not(:focus-visible){outline:none}
+.boss-tools{position:fixed;top:12px;right:12px;z-index:50;width:min(355px,calc(100vw - 24px));max-height:calc(100dvh - 24px);display:flex;flex-direction:column;background:#f4fbfd;color:#10151d;border:3px solid #10151d;box-shadow:5px 5px #10151d}
+.boss-tools[hidden]{display:none}
+.boss-tools header{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#ffea55;cursor:move;touch-action:none;user-select:none}
+.boss-tools-body{padding:12px;overflow:auto}
+.boss-tools label{display:inline-flex;align-items:center;gap:5px;margin:4px}
+.boss-tools input{width:6em}
+.boss-tools select,.boss-tools input,.boss-tools button{font:inherit;color:inherit}
+.boss-tools button{background:#fff;border:1px solid #10151d;cursor:pointer}
+.boss-tools button:hover{background:#dcf6ff}
+.boss-players,.boss-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.boss-players fieldset{margin:0;min-width:0;padding:4px;border:1px solid #87969c}
+.boss-actions{margin-top:9px}
+.boss-actions button{padding:6px}
+#bossVitals{display:block;margin-top:8px;font-size:12px}
