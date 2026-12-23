@@ -182,6 +182,9 @@ function drawSpriteCharacter(f,now){
 }
 document.querySelectorAll('.fighter-preview').forEach(panel=>panel.onclick=()=>{activePlayer=panel.id==='p1Preview'?'p1':'p2';updateSelect();});
 buildRoster();updateSelect();
+const creditsDialog = document.getElementById('creditsDialog');
+document.getElementById('creditsBtn').addEventListener('click', () => creditsDialog.showModal());
+
 const pvpBtn=document.getElementById('pvpBtn');
 const pvpOptions=document.getElementById('pvpOptions');
 const localPvpBtn=document.getElementById('localPvpBtn');
@@ -191,7 +194,38 @@ function setPvpOptions(open){
   pvpOptions.hidden=!open;
 }
 pvpBtn.onclick=()=>{setPvpOptions(true);localPvpBtn.focus();};
+document.addEventListener('pointerdown', event => {
+  if (!pvpOptions.hidden && !pvpOptions.contains(event.target)) {
+    setPvpOptions(false);
+  }
+}, true);
+const titleMenu = titleScreen.querySelector('.title-menu');
+pvpBtn.addEventListener('blur', () => pvpBtn.classList.remove('returned-by-escape'));
+document.addEventListener('keydown', event => {
+  if (!titleScreen.classList.contains('active') || creditsDialog.open ||
+      event.altKey || event.ctrlKey || event.metaKey) return;
+
+  if (event.key === 'Escape' && !pvpOptions.hidden) {
+    setPvpOptions(false);
+    pvpBtn.classList.add('returned-by-escape');
+    pvpBtn.focus();
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+
+  event.preventDefault();
+  pvpBtn.classList.remove('returned-by-escape');
+  const buttons = [...titleMenu.querySelectorAll('button:enabled')]
+    .filter(button => !button.closest('[hidden]'));
+  const current = buttons.indexOf(document.activeElement);
+  const step = event.key === 'ArrowDown' ? 1 : -1;
+  const next = current === -1 ? (step === 1 ? buttons[0] : buttons.at(-1)) : buttons[current + step];
+  if (!next) return;
+  if (!pvpOptions.contains(next)) setPvpOptions(false);
+  next.focus();
+});
 localPvpBtn.onclick=()=>{
+  setPvpOptions(false);
   titleScreen.classList.remove('active');
   titleScreen.hidden=true;
   selectScreen.hidden=false;
