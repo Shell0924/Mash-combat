@@ -35,8 +35,9 @@ body{overflow:auto;background:#eaf7fb;color:#10131b}
   display: flex;
   flex-direction: column;
   align-items: center;
-  align-self: center;
-  margin-inline: auto;
+  align-self: flex-start;
+  margin-top: 5cqh;
+  justify-content: center;
   padding: .2em .3em .22em .26em;
   border: 3px solid #18232c;
   outline: 1px solid #9aadb6;
@@ -217,7 +218,8 @@ button:enabled:hover:not(.title-menu button, .logo-word button)::after {
   }
   .title-logo {
     font-size: min(17cqw, 10cqh);
-    margin-block: auto;
+    align-self: center;
+    margin-top: 1cqh;
   }
   .title-menu {
     flex-basis: 50%;
