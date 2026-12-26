@@ -1,3 +1,5 @@
+const cpuPreferredDistance={archer:305,mage:220,swordsman:85,valkyrie:48};
+
 class CpuController {
   constructor(){
     this.airGoal=null;
@@ -66,13 +68,13 @@ class CpuController {
       }
     }else if(floor){
       const [left,right]=this.bounds(floor);
-      const distance=ranged?205:68;
+      const distance=f.id==='mage'&&f.element===3?165:cpuPreferredDistance[f.id];
       const desired=gap<distance-25||gap>distance+35 ? tx-Math.sign(dx||f.facing)*distance : x;
       this.steer(input,Math.max(left,Math.min(right,desired))-x);
     }
 
     if(f.charging){
-      input.s2=now<this.releaseChargeAt;
+      input.s2=now<this.releaseChargeAt&&gap>95&&incoming===Infinity;
       return input;
     }
     if(!movable||now<this.nextAttack||input.jump)return input;
@@ -112,23 +114,43 @@ class CpuController {
     if(f.id==='archer'){
       if(ready('ult')&&f.ult>=100&&gap<680)return 'ult';
       if(!clear)return '';
-      if(ready('s2')&&gap>145&&gap<435&&descending&&Math.abs(t.vx)<160&&Math.random()<.4)return 's2';
+      if(ready('s2')&&gap>210&&gap<440&&t.onGround&&Math.abs(t.vx)<110&&Math.random()<.4)return 's2';
       if(ready('s1')&&gap<530)return 's1';
       return ready('basic')&&gap<560?'basic':'';
     }
     if(f.id==='mage'){
       if(ready('ult')&&f.ult>=100&&gap<360&&Math.abs(dy)<180)return 'ult';
-      if(ready('s2')&&((f.element===3&&t.onGround&&Math.abs(t.vx)<120&&gap<340)
-        ||(f.element!==3&&clear&&gap<435&&(f.element!==2||descending))))return 's2';
-      if(ready('s1')&&now>=this.nextElement&&gap<480&&(f.element!==3||!t.onGround||!ready('s2')))return 's1';
+      const earthOpportunity=t.onGround&&gap<310&&Math.abs(t.vx)<150;
+      const spellWindow=[
+        clear&&gap<415,
+        clear&&gap<425,
+        clear&&gap<390&&descending,
+        earthOpportunity
+      ][f.element];
+      if(ready('s2')&&spellWindow)return 's2';
+      // Cycle towards earth when terrain blocks a shot, then save it for a landing.
+      const keepEarth=f.element===3&&ready('s2')&&!clear&&gap<310;
+      const preferIce=f.element===0&&gap<150;
+      if(ready('s1')&&now>=this.nextElement&&gap<450&&!keepEarth&&(!clear||!ready('s2')||preferIce))return 's1';
       return clear&&ready('basic')&&gap<470?'basic':'';
     }
-    if(!near||targetFoot<f.y-20)return '';
-    const closing=Math.abs(t.x-f.x)>predictedGap;
-    if(ready('ult')&&f.ult>=100&&gap<(f.id==='swordsman'?234:190))return 'ult';
-    if(ready('s2')&&gap<(f.id==='swordsman'?150:80))return 's2';
-    if(ready('s1')&&gap>75&&predictedGap<(closing?232:204))return 's1';
-    return ready('basic')&&gap<126?'basic':'';
+    const sameLevel=Math.abs(dy)<48&&targetFoot>=f.y-20;
+    const straightDash=sameLevel&&f.onGround&&t.onGround&&clear;
+    if(f.id==='swordsman'){
+      if(ready('ult')&&f.ult>=100&&straightDash&&predictedGap>45&&predictedGap<235)return 'ult';
+      if(!sameLevel)return '';
+      if(ready('s2')&&gap<145)return 's2';
+      if(ready('s1')&&straightDash&&predictedGap>105&&predictedGap<225)return 's1';
+      return ready('basic')&&gap<126?'basic':'';
+    }
+    // Valkyrie transforms before closing in and spins only when she can stay near the target.
+    const awakened=now>=f.awakenedFrom&&now<f.awakenedUntil;
+    if(ready('ult')&&f.ult>=100&&f.onGround&&gap>125&&gap<390&&Math.abs(dy)<150)return 'ult';
+    if(!sameLevel)return '';
+    if(ready('s2')&&f.onGround&&t.onGround&&gap<(awakened?102:80)
+      &&predictedGap<(awakened?110:85))return 's2';
+    if(ready('s1')&&straightDash&&predictedGap>95&&predictedGap<(awakened?235:205))return 's1';
+    return ready('basic')&&gap<(awakened?132:118)?'basic':'';
   }
 
   observeProjectiles(f,now){
