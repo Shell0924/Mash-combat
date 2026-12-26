@@ -21,7 +21,7 @@ Object.keys(chars).forEach(id=>{
   spriteSheets[id]=image;
 });
 
-let selection={p1:'swordsman',p2:'archer',map:0,cpu:0};
+let selection={p1:'swordsman',p2:'archer',map:0,cpu:{p1:false,p2:false}};
 let activePlayer='p1';
 let bossRoomActive=false,matchFrame=0;
 const keys={};
@@ -59,14 +59,15 @@ function buildRoster(){
 for(const player of [1,2]){
   document.getElementById('p'+player+'Controller').onclick=event=>{
     event.stopPropagation();
-    selection.cpu=selection.cpu===player?0:player;
+    const slot='p'+player;
+    selection.cpu[slot]=!selection.cpu[slot];
     updateSelect();
   };
 }
 function updateSelect(){
   ['p1','p2'].forEach(p=>{
     const id=selection[p],c=chars[id];
-    const cpu=p==='p'+selection.cpu;
+    const cpu=selection.cpu[p];
     const controller=document.getElementById(p+'Controller');
     controller.textContent=cpu?'CPU':'사람';
     controller.setAttribute('aria-pressed',String(cpu));
@@ -659,6 +660,8 @@ function clearMatchInput(){
   jumpPresses.clear();
 }
 function startGame(){
+  ruinStars.length=0;
+  nextRuinStarAt=null;
   cancelAnimationFrame(matchFrame);
   clearMatchInput();
   titleScreen.classList.remove('active');titleScreen.hidden=true;
@@ -671,7 +674,7 @@ function startGame(){
       return fighter;
     });
   }else{
-    fighters=[new Fighter(1,selection.p1,300,selection.cpu===1),new Fighter(2,selection.p2,860,selection.cpu===2)];
+    fighters=[new Fighter(1,selection.p1,300,selection.cpu.p1),new Fighter(2,selection.p2,860,selection.cpu.p2)];
   }
   document.getElementById('matchTitle').innerHTML=bossRoomActive?'보스룸':'MASH<br><small>COMBAT</small>';
   for(const fighter of fighters)refreshFighterHud(fighter);
@@ -921,11 +924,27 @@ function makeRuinStar(start){
     radius:1.1+Math.random()*.9
   };
 }
-const ruinStars=Array.from({length:34},(_,i)=>{
-  const star=makeRuinStar(0);
-  star.start=-star.duration*(i+Math.random())/34;
-  return star;
-});
+const ruinStars=[];
+let nextRuinStarAt=null;
+
+function updateRuinStars(seconds){
+  if(nextRuinStarAt===null){
+    for(let i=0;i<26;i++){
+      const star=makeRuinStar(seconds);
+      star.start-=star.duration*(.12+(i+Math.random())*.76/26);
+      ruinStars.push(star);
+    }
+    nextRuinStarAt=seconds+2+Math.random()*4;
+  }
+  for(let i=ruinStars.length-1;i>=0;i--){
+    const star=ruinStars[i];
+    if(seconds>=star.start+star.duration)ruinStars.splice(i,1);
+  }
+  if(seconds>=nextRuinStarAt){
+    ruinStars.push(makeRuinStar(seconds));
+    nextRuinStarAt=seconds+2+Math.random()*4;
+  }
+}
 
 let ruinMeteor;
 
@@ -1017,12 +1036,8 @@ function drawBackground(now){
   }
 
   ctx.fillStyle='#fff';
-  for(let i=0;i<ruinStars.length;i++){
-    let star=ruinStars[i];
-    if(seconds>=star.start+star.duration){
-      star=makeRuinStar(seconds);
-      ruinStars[i]=star;
-    }
+  updateRuinStars(seconds);
+  for(const star of ruinStars){
     const progress=(seconds-star.start)/star.duration;
     const x=star.entryX+(star.exitX-star.entryX)*progress;
     ctx.beginPath();

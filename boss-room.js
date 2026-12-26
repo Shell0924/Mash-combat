@@ -10,7 +10,7 @@ let devSequence='';
 let devKeyTime=0;
 
 function enterBossRoom(){
-  bossFighters=[selection.p1,selection.p2].map((id,index)=>({id,cpu:selection.cpu===index+1}));
+  bossFighters=[selection.p1,selection.p2].map((id,index)=>({id,cpu:selection.cpu['p'+(index+1)]}));
   bossRoomActive=true;
   startGame();
 }
@@ -32,16 +32,14 @@ function matchLogoLetter(letter){
 }
 
 document.querySelectorAll('.title-logo button').forEach(button=>{
-  button.onclick=()=>matchLogoLetter(button.dataset.letter);
+  button.onclick=event=>{
+    if(event.detail>0)matchLogoLetter(button.dataset.letter);
+  };
 });
 
 addEventListener('keydown',event=>{
   if(event.repeat||event.ctrlKey||event.altKey||event.metaKey)return;
   const letter=event.key.toLowerCase();
-  if(!titleScreen.hidden&&titleScreen.classList.contains('active')&&/^[a-z]$/.test(letter)){
-    matchLogoLetter(letter);
-    return;
-  }
   if(!bossRoomActive||event.target.closest?.('input,select,textarea,[contenteditable]'))return;
   if(letter==='escape'&&!bossTools.hidden){
     closeBossTools();
