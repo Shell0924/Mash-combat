@@ -11,21 +11,36 @@
     <section id="titleScreen" class="screen title-screen active" aria-label="타이틀 화면">
       <div class="title-logo" aria-label="Mash Combat"><span class="logo-word"><button type="button" data-letter="m">M</button><button type="button" data-letter="a">a</button><button type="button" data-letter="s">s</button><button type="button" data-letter="h">h</button></span><span class="logo-word"><button type="button" data-letter="c">C</button><button type="button" data-letter="o">o</button><button type="button" data-letter="m">m</button><button type="button" data-letter="b">b</button><button type="button" data-letter="a">a</button><button type="button" data-letter="t">t</button></span></div>
       <nav class="title-menu" aria-label="메인 메뉴">
-        <div class="title-menu-item">스토리</div>
-        <div class="title-menu-item title-pvp">
-          <button id="pvpBtn" class="pvp-trigger" type="button" aria-expanded="false" aria-controls="pvpOptions">PVP</button>
-          <div id="pvpOptions" class="pvp-options" role="group" aria-label="PVP 키보드 선택" hidden>
-            <button id="localPvpBtn" class="pvp-choice" type="button" aria-label="키보드 한 개로 대전">
-              <span class="pvp-keyboard" aria-hidden="true"></span>
-            </button>
-            <button id="dualPvpBtn" class="pvp-choice" type="button" aria-label="키보드 두 개로 대전 — 준비 중" disabled>
-              <span class="pvp-keyboard" aria-hidden="true"></span><span class="pvp-keyboard" aria-hidden="true"></span>
-            </button>
+        <div class="title-menu-content">
+          <button class="title-menu-item locked" type="button" disabled>스토리</button>
+          <div class="title-menu-item title-pvp">
+            <button id="pvpBtn" class="pvp-trigger" type="button" aria-expanded="false" aria-controls="pvpOptions">PVP</button>
+            <div id="pvpOptions" class="pvp-options" role="group" aria-label="PVP 키보드 선택" hidden>
+              <button id="localPvpBtn" class="pvp-choice" type="button" aria-label="키보드 한 개로 대전">
+                <span class="pvp-keyboard" aria-hidden="true"></span>
+              </button>
+              <button id="dualPvpBtn" class="pvp-choice locked" type="button" aria-label="키보드 두 개로 대전 — 준비 중" disabled>
+                <span class="pvp-keyboard" aria-hidden="true"></span><span class="pvp-keyboard" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
+          <button class="title-menu-item locked" type="button" disabled>setting</button>
+          <button id="creditsBtn" class="title-menu-item credits-trigger" type="button" aria-haspopup="dialog" aria-controls="creditsDialog">credit</button>
         </div>
-        <div class="title-menu-item">setting</div>
-        <div class="title-menu-item">credit</div>
       </nav>
+      <dialog id="creditsDialog" class="credits-dialog" aria-labelledby="creditsHeading">
+        <header class="credits-header">
+          <h2 id="creditsHeading">CREDITS</h2>
+          <form method="dialog">
+            <button class="credits-close" type="submit" aria-label="크레딧 닫기" autofocus>×</button>
+          </form>
+        </header>
+        <ul class="credits-list">
+          <li>개발 - 조승준</li>
+          <li>잡업무 - 장민석</li>
+          <li>피드백 - 이도윤</li>
+        </ul>
+      </dialog>
     </section>
 
     <section id="selectScreen" class="screen select-screen">
