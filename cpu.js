@@ -23,6 +23,16 @@ class CpuController {
     const movable=now>=f.stunUntil&&now>f.lock;
     const floor=this.platformBelow(f);
     const targetFloor=this.platformBelow(t);
+    const samePlatform=floor!==null&&floor===targetFloor;
+    const crossing=this.drop!==null||this.airGoal!==null||(!samePlatform&&!f.onGround);
+
+    if(now<f.spinningUntil){
+      if(samePlatform){
+        const [left,right]=this.bounds(floor);
+        this.steer(input,Math.max(left,Math.min(right,tx))-x,18);
+      }
+      return input;
+    }
 
     if(f.onGround){
       this.airGoal=null;
@@ -74,7 +84,9 @@ class CpuController {
     }
 
     if(f.charging){
-      input.s2=now<this.releaseChargeAt&&gap>95&&incoming===Infinity;
+      const shotReady=gap>35&&this.shotWindow(f,t,840,0);
+      input.s2=now<this.releaseChargeAt&&(gap>95||!shotReady)&&(incoming===Infinity||!shotReady);
+      if(shotReady)this.steer(input,dx,0);
       return input;
     }
     if(!movable||now<this.nextAttack||input.jump)return input;
@@ -90,7 +102,8 @@ class CpuController {
       this.nextJump=now+440;
       return input;
     }
-    const action=this.pickAttack(f,t,now,gap,dy,clear);
+    if(crossing)return input;
+    const action=this.pickAttack(f,t,now,gap,dy,clear,samePlatform);
     if(!action)return input;
     // A short, variable reaction gap keeps it from immediately using every ready skill.
     this.nextAttack=now+410+Math.random()*220;
@@ -102,7 +115,7 @@ class CpuController {
     return input;
   }
 
-  pickAttack(f,t,now,gap,dy,clear){
+  pickAttack(f,t,now,gap,dy,clear,samePlatform){
     const ready=type=>now>=f.cd[type]&&
       (f.id!=='archer'||(type!=='basic'&&type!=='s1')||now>=f.archerShotReady);
     const near=Math.abs(dy)<80;
@@ -115,16 +128,16 @@ class CpuController {
       if(ready('ult')&&f.ult>=100&&gap<680)return 'ult';
       if(!clear)return '';
       if(ready('s2')&&gap>210&&gap<440&&t.onGround&&Math.abs(t.vx)<110&&Math.random()<.4)return 's2';
-      if(ready('s1')&&gap<530)return 's1';
-      return ready('basic')&&gap<560?'basic':'';
+      if(ready('s1')&&gap<530&&this.shotWindow(f,t,920,.07))return 's1';
+      return ready('basic')&&gap<560&&this.shotWindow(f,t,900,.065)?'basic':'';
     }
     if(f.id==='mage'){
       if(ready('ult')&&f.ult>=100&&gap<360&&Math.abs(dy)<180)return 'ult';
       const earthOpportunity=t.onGround&&gap<310&&Math.abs(t.vx)<150;
       const spellWindow=[
-        clear&&gap<415,
-        clear&&gap<425,
-        clear&&gap<390&&descending,
+        clear&&gap<415&&this.shotWindow(f,t,560,.075),
+        clear&&gap<425&&this.shotWindow(f,t,600,.075),
+        clear&&gap<390&&descending&&this.shotWindow(f,t,900,.25),
         earthOpportunity
       ][f.element];
       if(ready('s2')&&spellWindow)return 's2';
@@ -132,14 +145,14 @@ class CpuController {
       const keepEarth=f.element===3&&ready('s2')&&!clear&&gap<310;
       const preferIce=f.element===0&&gap<150;
       if(ready('s1')&&now>=this.nextElement&&gap<450&&!keepEarth&&(!clear||!ready('s2')||preferIce))return 's1';
-      return clear&&ready('basic')&&gap<470?'basic':'';
+      return clear&&ready('basic')&&gap<470&&this.shotWindow(f,t,720,.06)?'basic':'';
     }
-    const sameLevel=Math.abs(dy)<48&&targetFoot>=f.y-20;
+    const sameLevel=samePlatform&&Math.abs(dy)<48&&targetFoot>=f.y-20;
     const straightDash=sameLevel&&f.onGround&&t.onGround&&clear;
     if(f.id==='swordsman'){
       if(ready('ult')&&f.ult>=100&&straightDash&&predictedGap>45&&predictedGap<235)return 'ult';
       if(!sameLevel)return '';
-      if(ready('s2')&&gap<145)return 's2';
+      if(ready('s2')&&gap>=30&&gap<145)return 's2';
       if(ready('s1')&&straightDash&&predictedGap>105&&predictedGap<225)return 's1';
       return ready('basic')&&gap<126?'basic':'';
     }
@@ -151,6 +164,18 @@ class CpuController {
       &&predictedGap<(awakened?110:85))return 's2';
     if(ready('s1')&&straightDash&&predictedGap>95&&predictedGap<(awakened?235:205))return 's1';
     return ready('basic')&&gap<(awakened?132:118)?'basic':'';
+  }
+
+  shotWindow(f,t,speed,windup){
+    const x=f.x+f.w/2,tx=t.x+t.w/2;
+    const direction=Math.sign(tx-x);
+    const travel=Math.max(0,Math.abs(tx-x)-35)/(speed-direction*t.vx);
+    const delay=windup+travel;
+    const y=t.onGround?t.y:t.y+t.vy*delay+875*delay**2;
+    const floor=this.platformBelow(t);
+    const targetY=floor?Math.min(y,floor[1]-t.h):y;
+    const shotY=f.y+20;
+    return Math.abs(tx-x)>32&&shotY>=targetY-5&&shotY<=targetY+t.h+5;
   }
 
   observeProjectiles(f,now){
