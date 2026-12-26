@@ -7,6 +7,7 @@ class CpuController {
     this.nextAttack=0;
     this.nextElement=0;
     this.nextJump=0;
+    this.nextDefense=0;
     this.releaseChargeAt=0;
     this.seenShots=new WeakMap();
   }
@@ -40,29 +41,25 @@ class CpuController {
     }
     if(this.drop){
       const {dir,goal,from}=this.drop;
-      this.steer(input,f.y+f.h>from[1]+13?goal-x:dir,0);
+      this.steer(input,f.y+f.h>from[1]+9?goal-x:dir,0);
     }else if(this.airGoal!==null){
       this.steer(input,this.airGoal-x);
     }else if(f.onGround&&floor&&targetFloor&&floor!==targetFloor&&!(ranged&&clear&&gap<425)){
       const next=this.route(f,floor,targetFloor);
       if(next){
-        const [left,right]=this.bounds(floor);
-        const [nextLeft,nextRight]=this.bounds(next);
+        const [left,right]=this.jumpBounds(f,floor);
+        const [nextLeft,nextRight]=this.jumpBounds(f,next);
         const desired=Math.max(nextLeft,Math.min(nextRight,tx));
-        if(next[1]>floor[1]&&nextLeft<=right&&nextRight>=left){
-          const edges=[floor[0]-f.w/2-3,floor[0]+floor[2]+f.w/2+3]
-            .filter(edge=>edge>=33&&edge<=canvas.width-33);
-          if(edges.length){
-            const edge=edges.reduce((a,b)=>Math.abs(a-desired)<Math.abs(b-desired)?a:b);
-            this.drop={from:floor,dir:Math.sign(edge-x),goal:desired};
-            this.steer(input,edge-x,1);
-            return input;
-          }
+        const drop=this.dropRoute(f,floor,next,x,desired);
+        if(drop){
+          this.drop=drop;
+          this.steer(input,drop.dir,0);
+          return input;
         }
+        const reach=this.jumpReach(f,floor,next);
         const launch=Math.max(left,Math.min(right,desired));
         this.steer(input,launch-x);
-        if(movable&&!f.charging&&now>=this.nextJump&&Math.abs(launch-x)<12){
-          const reach=this.jumpReach(f,floor,next);
+        if(movable&&!f.charging&&now>=this.nextJump&&Math.abs(launch-x)<7&&x+reach>=nextLeft&&x-reach<=nextRight){
           this.airGoal=Math.max(nextLeft,Math.min(nextRight,desired,x+reach));
           if(this.airGoal<x-reach)this.airGoal=x-reach;
           this.steer(input,this.airGoal-x);
@@ -84,12 +81,32 @@ class CpuController {
     }
 
     if(f.charging){
-      const shotReady=gap>35&&this.shotWindow(f,t,840,0);
+      const shotReady=clear&&this.shotWindow(f,t,840,0);
       input.s2=now<this.releaseChargeAt&&(gap>95||!shotReady)&&(incoming===Infinity||!shotReady);
       if(shotReady)this.steer(input,dx,0);
       return input;
     }
-    if(!movable||now<this.nextAttack||input.jump)return input;
+    if(!movable||input.jump)return input;
+    if(now>=this.nextDefense&&now>=f.cd.dodge&&floor&&f.onGround){
+      const meleeThreat=gap<145&&Math.abs(dy)<65&&dx*t.facing<0
+        &&['basic','s1','s2'].includes(t.spriteAction)
+        &&now>=t.spriteActionStart+185&&now<t.spriteActionUntil;
+      const bodyCheck=f.id==='valkyrie'&&samePlatform&&gap>=65&&gap<=130;
+      if(incoming<Infinity||meleeThreat||bodyCheck){
+        this.nextDefense=now+420;
+        const [left,right]=this.bounds(floor);
+        const retreat=-Math.sign(dx||f.facing);
+        const directions=bodyCheck?[-retreat,retreat]:[retreat,-retreat];
+        const distance=f.id==='mage'?195:135;
+        const safe=directions.find(dir=>x+dir*distance>=left&&x+dir*distance<=right);
+        if(safe&&(!bodyCheck||incoming<Infinity||meleeThreat||safe===-retreat)){
+          this.steer(input,safe,0);
+          input.dodge=true;
+          return input;
+        }
+      }
+    }
+    if(now<this.nextAttack)return input;
     this.nextAttack=now+235+Math.random()*95;
 
     if(incoming<Infinity&&f.onGround&&now>=this.nextJump&&Math.random()<.55){
@@ -118,16 +135,13 @@ class CpuController {
   pickAttack(f,t,now,gap,dy,clear,samePlatform){
     const ready=type=>now>=f.cd[type]&&
       (f.id!=='archer'||(type!=='basic'&&type!=='s1')||now>=f.archerShotReady);
-    const near=Math.abs(dy)<80;
-    const threatened=gap<100&&near&&(f.x-t.x)*t.facing>0&&['basic','s1','s2'].includes(t.spriteAction)&&now>=t.spriteActionStart+185&&now<t.spriteActionUntil;
-    if(threatened&&ready('dodge')&&Math.random()<.13)return 'dodge';
     const targetFoot=t.y+t.h;
     const descending=Math.abs(t.vy)<120||t.vy>0;
     const predictedGap=Math.abs((t.x-f.x)+(t.vx-f.vx)*.13);
     if(f.id==='archer'){
       if(ready('ult')&&f.ult>=100&&gap<680)return 'ult';
       if(!clear)return '';
-      if(ready('s2')&&gap>210&&gap<440&&t.onGround&&Math.abs(t.vx)<110&&Math.random()<.4)return 's2';
+      if(ready('s2')&&f.onGround&&gap>=245&&gap<560&&this.shotWindow(f,t,840,.15))return 's2';
       if(ready('s1')&&gap<530&&this.shotWindow(f,t,920,.07))return 's1';
       return ready('basic')&&gap<560&&this.shotWindow(f,t,900,.065)?'basic':'';
     }
@@ -224,6 +238,13 @@ class CpuController {
     return result;
   }
 
+  jumpBounds(f,platform){
+    const [x,,width]=platform;
+    // A jump can launch and land while part of the fighter still overlaps an edge.
+    const overhang=f.w/2-8;
+    return [Math.max(10+f.w/2,x-overhang),Math.min(canvas.width-10-f.w/2,x+width+overhang)];
+  }
+
   jumpReach(f,from,to){
     const vertical=to[1]-from[1];
     const discriminant=f.c.jump**2+3500*vertical;
@@ -231,15 +252,35 @@ class CpuController {
     return f.c.speed*(f.c.jump+Math.sqrt(discriminant))/1750-20;
   }
 
+  dropRoute(f,from,to,x,goal){
+    if(to[1]<=from[1])return null;
+    const half=f.w/2;
+    const left=Math.max(10+half,to[0]-half+2);
+    const right=Math.min(canvas.width-10-half,to[0]+to[2]+half-2);
+    const [start,,width]=from;
+    // Allow time to clear the departure platform before steering back beneath it.
+    const reach=f.c.speed*(Math.sqrt(2*(to[1]-from[1])/1750)-.1);
+    const edges=[
+      {edge:start-half-2,dir:-1},
+      {edge:start+width+half+2,dir:1}
+    ].filter(({edge})=>edge>=10+half&&edge<=canvas.width-10-half
+      &&Math.max(left-edge,edge-right,0)<=reach);
+    if(!edges.length)return null;
+    const {edge,dir}=edges.reduce((a,b)=>Math.abs(a.edge-x)<Math.abs(b.edge-x)?a:b);
+    return {from,dir,goal:Math.max(left,Math.min(right,edge+reach,Math.max(edge-reach,goal)))};
+  }
+
   route(f,start,goal){
     const seen=new Set([start]),queue=[[start,null]];
     for(let i=0;i<queue.length;i++){
       const [from,first]=queue[i];
-      const [left,right]=this.bounds(from);
+      const [left,right]=this.jumpBounds(f,from);
       for(const to of platforms){
         if(seen.has(to))continue;
-        const [a,b]=this.bounds(to);
-        if(Math.max(a-right,left-b,0)>this.jumpReach(f,from,to))continue;
+        const [a,b]=this.jumpBounds(f,to);
+        const canDrop=this.dropRoute(f,from,to,(left+right)/2,(a+b)/2);
+        const lowerOverlap=to[1]>from[1]&&a<=right&&b>=left;
+        if(!canDrop&&(lowerOverlap||Math.max(a-right,left-b,0)+7>this.jumpReach(f,from,to)))continue;
         if(to===goal)return first||to;
         seen.add(to);queue.push([to,first||to]);
       }
